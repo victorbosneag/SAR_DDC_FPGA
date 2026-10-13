@@ -178,3 +178,6 @@ dmypy.json
 !results/date27/**
 # ...except the scratch dir for bare `stream_benchmark.py` runs (not canonical campaign data).
 results/date27/adhoc/
+
+# CLion build dirs
+cmake-build-*/
