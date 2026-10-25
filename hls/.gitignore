@@ -1,21 +1,24 @@
-# Ignore build output directory
+# Build output
 /build
 /export
 
-# Ignore object files and dependent files
-.o
-.d
+# Object and dependency files
+*.o
+*.d
 
-#Ignore logs folder and log files
+# Logs
 /logs
-.log
+*.log
 
-#Ignore lock files
-.lock
+# Lock files
+*.lock
 
-.bin
-.pdi
+# Bitstream and binary artifacts
+*.bin
+*.pdi
 .vitisWorkspace.json
 
+# Vitis IDE state
 _ide/logs
 _ide/.wsdata
+_ide/workspace_journal_*.py

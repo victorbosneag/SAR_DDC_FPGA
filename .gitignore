@@ -181,3 +181,6 @@ results/date27/adhoc/
 
 # CLion build dirs
 cmake-build-*/
+
+# Machine-local CMake presets
+CMakeUserPresets.json
