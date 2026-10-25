@@ -197,13 +197,13 @@ inline std::vector<int32_t> npy_load_int32(const std::string& path) {
     return npy_load(path).to_int32_vec();
 }
 
-// Write the NPY v1.0 header for a float32 array of `shape` to an open binary stream. The caller then
-// appends the raw little-endian float data in any number of chunks (total = prod(shape) floats), so a
-// producer can stream rows/patches straight to disk without buffering the whole array. Single source
-// for the header layout (npy_save_float32 uses it too).
-inline void npy_write_header_float32(std::ostream& f, const std::vector<size_t>& shape) {
+// Write the NPY v1.0 header for an array of `shape` and dtype `descr` (e.g. "<f4", "<u4") to an open
+// binary stream. The caller then appends the raw little-endian data in any number of chunks
+// (total = prod(shape) elements), so a producer can stream rows/patches straight to disk without
+// buffering the whole array. Single source for the header layout (all typed writers use it).
+inline void npy_write_header(std::ostream& f, const char* descr, const std::vector<size_t>& shape) {
     std::ostringstream hdr;
-    hdr << "{'descr': '<f4', 'fortran_order': False, 'shape': (";
+    hdr << "{'descr': '" << descr << "', 'fortran_order': False, 'shape': (";
     for (size_t i = 0; i < shape.size(); ++i) {
         hdr << shape[i];
         if (i + 1 < shape.size() || shape.size() == 1) hdr << ',';
@@ -221,6 +221,14 @@ inline void npy_write_header_float32(std::ostream& f, const std::vector<size_t>&
     f.write(hdr_str.data(), static_cast<std::streamsize>(hdr_str.size()));
 }
 
+inline void npy_write_header_float32(std::ostream& f, const std::vector<size_t>& shape) {
+    npy_write_header(f, "<f4", shape);
+}
+
+inline void npy_write_header_uint32(std::ostream& f, const std::vector<size_t>& shape) {
+    npy_write_header(f, "<u4", shape);
+}
+
 // Save a float32 array (2-D or 1-D) as NPY v1.0
 inline void npy_save_float32(const std::string& path,
                               const float* data,
@@ -228,6 +236,18 @@ inline void npy_save_float32(const std::string& path,
     std::ofstream f(path, std::ios::binary);
     if (!f) throw std::runtime_error("npy_save: cannot open " + path);
     npy_write_header_float32(f, shape);
+    size_t n = std::accumulate(shape.begin(), shape.end(), size_t(1),
+                               std::multiplies<size_t>());
+    f.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(n * 4));
+}
+
+// Save a uint32 array (2-D or 1-D) as NPY v1.0
+inline void npy_save_uint32(const std::string& path,
+                             const uint32_t* data,
+                             const std::vector<size_t>& shape) {
+    std::ofstream f(path, std::ios::binary);
+    if (!f) throw std::runtime_error("npy_save: cannot open " + path);
+    npy_write_header_uint32(f, shape);
     size_t n = std::accumulate(shape.begin(), shape.end(), size_t(1),
                                std::multiplies<size_t>());
     f.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(n * 4));
