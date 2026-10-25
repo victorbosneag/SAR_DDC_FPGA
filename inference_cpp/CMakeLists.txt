@@ -98,8 +98,8 @@ if(HAVE_HLS_KERNEL)
         COMMENT "Checking vendored Vitis driver against hls/ export")
 
     add_library(hls_kernel STATIC src/hls_kernel/DMABuffer.cpp
-            src/hls_kernel/LogNorm.cpp
-            src/hls_kernel/LogNorm.hpp
+            src/hls_kernel/LogNormDriver.cpp
+            src/hls_kernel/LogNormDriver.hpp
             src/hls_kernel/vitis/xhls_log_norm_linux.c)
     target_include_directories(hls_kernel PUBLIC src/hls_kernel src/hls_kernel/vitis)
     target_link_libraries(hls_kernel PUBLIC patch_diff)
