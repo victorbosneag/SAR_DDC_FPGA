@@ -74,8 +74,28 @@ endif()
 # hls_kernel — host-side DMABuffer for the HLS kernel. Gated like HAVE_DPU.
 # ---------------------------------------------------------------------------
 if(HAVE_HLS_KERNEL)
-    add_library(hls_kernel STATIC src/hls_kernel/DMABuffer.cpp)
-    target_include_directories(hls_kernel PUBLIC src/hls_kernel)
+    # Vitis-generated AXI driver for the log_norm IP, vendored under src/hls_kernel/vitis.
+    # `sync_vitis_driver` refreshes the copy from the HLS export; `check_vitis_driver`
+    # (run on every hls_kernel build) fails if the copy is stale.
+    enable_language(C)
+    set(VITIS_DRIVER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VitisDriver.cmake")
+    set(VITIS_DRIVER_ARGS
+        "-DEXPORT_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../hls/log-norm/log-norm/hls/impl/ip/drivers"
+        "-DVENDOR_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src/hls_kernel/vitis")
+    add_custom_target(sync_vitis_driver
+        COMMAND ${CMAKE_COMMAND} -DMODE=sync ${VITIS_DRIVER_ARGS} -P ${VITIS_DRIVER_SCRIPT}
+        COMMENT "Syncing Vitis HLS log_norm driver from hls/ export")
+    add_custom_target(check_vitis_driver
+        COMMAND ${CMAKE_COMMAND} -DMODE=check ${VITIS_DRIVER_ARGS} -P ${VITIS_DRIVER_SCRIPT}
+        COMMENT "Checking vendored Vitis driver against hls/ export")
+
+    add_library(hls_kernel STATIC src/hls_kernel/DMABuffer.cpp
+            src/hls_kernel/LogNorm.cpp
+            src/hls_kernel/LogNorm.hpp
+            src/hls_kernel/vitis/xhls_log_norm_linux.c)
+    target_include_directories(hls_kernel PUBLIC src/hls_kernel src/hls_kernel/vitis)
+    target_compile_definitions(hls_kernel PRIVATE _GNU_SOURCE)
+    add_dependencies(hls_kernel check_vitis_driver)
     message(STATUS "HAVE_HLS_KERNEL=ON — hls_kernel library enabled")
 else()
     message(STATUS "HAVE_HLS_KERNEL=OFF — hls_kernel library skipped")
