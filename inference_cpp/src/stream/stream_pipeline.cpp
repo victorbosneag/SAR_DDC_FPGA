@@ -24,6 +24,7 @@
 #include "constants.hpp"
 #include "ddc_io.hpp"
 #include "tile_source.hpp"
+#include "patching.hpp"
 
 namespace ddc {
 namespace {
@@ -160,17 +161,9 @@ double open_tile(const StreamOptions& opt, bool windowed, Tile& tile,
     return ms(tread, clk::now());
 }
 
-// Patch top-left offsets along one axis: stride-spaced from 0, with the LAST patch snapped to
-// (dim - P) so the FULL extent is covered — no dropped edge sliver. Returns {} if dim < P (caller
-// throws). This snap rule is the single source of truth; the host stitcher mirrors it exactly
-// (docs/onboard_pipeline.md §10 "grid rule").
-std::vector<int> make_offsets(size_t dim, int P, int stride) {
-    const int d = static_cast<int>(dim);
-    if (d < P) return {};
-    std::vector<int> offs;
-    for (int o = 0; o + P <= d; o += stride) offs.push_back(o);
-    if (offs.back() != d - P) offs.push_back(d - P);  // snap last patch flush to the edge
-    return offs;
+    // Copy the [P,P,2] window at (base_row, c0) out of a [.,W,2] source into s.noisy_hwc.
+void fill_patch(ddc::PatchState& s, const float* src, size_t base_row, size_t c0, int P, size_t W) {
+    ddc::fill_patch(s.noisy_hwc.data(), src, base_row, c0, P, W);
 }
 
 // Azimuth (row) + range (col) patch-offset grid for patch size P and overlap px (stride = P -
@@ -189,14 +182,6 @@ void make_grid(size_t H, size_t W, int P, int overlap, int max_rows,
         row_offs.resize(static_cast<size_t>(max_rows));
 }
 
-// Copy the [P,P,2] window at (base_row, c0) out of a [.,W,2] source into s.noisy_hwc.
-void fill_patch(PatchState& s, const float* src, size_t base_row, size_t c0, int P, size_t W) {
-    for (int i = 0; i < P; ++i) {
-        const float* row = src + ((base_row + i) * W + c0) * 2;
-        std::memcpy(s.noisy_hwc.data() + static_cast<size_t>(i) * P * 2, row,
-                    static_cast<size_t>(P) * 2 * sizeof(float));
-    }
-}
 
 // The .ddc header both writers emit — single source, so seq and p0 can never desync the bytes.
 DdcHeader build_ddc_header(const StreamOptions& opt, const std::string& model_name, uint8_t arch_id,
