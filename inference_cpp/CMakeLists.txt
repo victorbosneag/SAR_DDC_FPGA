@@ -71,6 +71,14 @@ if(DDC_RANS_PROFILE)
 endif()
 
 # ---------------------------------------------------------------------------
+# patch_diff — PatchDiff (float diff + bitwise XOR diff of two patches). No deps.
+# Also compiled directly by hls/CMakeLists.txt for the log_norm C-sim testbench,
+# so the source stays in one place; keep this file free of inference_cpp-only includes.
+# ---------------------------------------------------------------------------
+add_library(patch_diff STATIC src/tools/PatchDiff.cpp)
+target_include_directories(patch_diff PUBLIC src/tools)
+
+# ---------------------------------------------------------------------------
 # hls_kernel — host-side DMABuffer for the HLS kernel. Gated like HAVE_DPU.
 # ---------------------------------------------------------------------------
 if(HAVE_HLS_KERNEL)
@@ -94,6 +102,7 @@ if(HAVE_HLS_KERNEL)
             src/hls_kernel/LogNorm.hpp
             src/hls_kernel/vitis/xhls_log_norm_linux.c)
     target_include_directories(hls_kernel PUBLIC src/hls_kernel src/hls_kernel/vitis)
+    target_link_libraries(hls_kernel PUBLIC patch_diff)
     target_compile_definitions(hls_kernel PRIVATE _GNU_SOURCE)
     add_dependencies(hls_kernel check_vitis_driver)
     message(STATUS "HAVE_HLS_KERNEL=ON — hls_kernel library enabled")

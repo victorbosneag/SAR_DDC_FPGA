@@ -13,9 +13,12 @@ endif()
 set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# PatchDiff is shared with inference_cpp (library target patch_diff there); compiled from its source here
+# because this project does not build inference_cpp.
 add_executable(log_norm_csim
   src/log_norm_top.cpp
-  tb/log_norm_tb.cpp)
+  tb/log_norm_tb.cpp
+  ../inference_cpp/src/tools/PatchDiff.cpp)
 target_include_directories(log_norm_csim PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${CMAKE_CURRENT_SOURCE_DIR}/../inference_cpp/src
