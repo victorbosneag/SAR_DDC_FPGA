@@ -15,17 +15,9 @@
 #include "patch_transforms.hpp"
 #include "tile_source.hpp"
 #include "stream/patching.hpp"
+#include "tools/PatchDiff.hpp"
 #define LIMIT 3
 
-template <typename To, typename From>
-To bit_cast_compat(const From& src) noexcept {
-    static_assert(sizeof(To) == sizeof(From), "size mismatch");
-    static_assert(std::is_trivially_copyable<To>::value, "To not trivially copyable");
-    static_assert(std::is_trivially_copyable<From>::value, "From not trivially copyable");
-    To dst;
-    std::memcpy(&dst, &src, sizeof(To));
-    return dst;
-}
 
 // Resolved from this source file's location, so the testbench runs from any working directory.
 static std::string data_dir() {
@@ -50,9 +42,6 @@ int print_bit_diffs(const std::vector<uint32_t>& v);
 
 int main() {
     std::cout << "Start!" << std::endl;
-    // const int H = ddc::IMAGE_SIZE;
-    // const int W = ddc::IMAGE_SIZE;
-    // const int N = H * W * 2;
     const int P = ddc::IMAGE_SIZE;
     auto loaded_tile = ddc::load_tile_whole(data_file("stream_tile_1k_i16.npy"));
     std::cout << "Loaded tile!" << std::endl;
@@ -68,9 +57,17 @@ int main() {
             if (patch_nr >= LIMIT){break;}
             std::cout << "Processing patch: R: " << row << " C: " << col << std::endl;
             ddc::fill_patch(patch.data(), loaded_tile.data.data(), row, col, P, loaded_tile.W);
-            Diff diff = diff_patches(patch, P, P);
-            print_stats(diff.float_diff);
-            int cnt_bit_diffs = print_bit_diffs(diff.bit_diff);
+
+            int N = P * P * 2;
+            std::vector<float> out_hls(N);
+            std::vector<float> out_cpu(N);
+            hls_log_norm(patch.data(), out_hls.data(), N);
+            ddc::normalize_patch(patch.data(), out_cpu.data(), P, P);
+            ddc::PatchDiff patch_diff(out_hls, out_cpu);
+            ddc::Diff diff = patch_diff.get_diffs();
+
+            patch_diff.print_diff_stats();
+            int cnt_bit_diffs = patch_diff.print_bit_diffs();
             const std::string float_diff_path = data_file(
                 "hls_log_norm_diffs/float_diff_r" + std::to_string(row) + "_c" + std::to_string(col) + ".npy");
             const std::string xor_diff_path = data_file(
@@ -85,53 +82,5 @@ int main() {
             patch_nr++;
         }
     }
-
-
     return 0;
-}
-
-Diff diff_patches(const std::vector<float>& in, const int H, const int W) {
-    const size_t N = in.size();
-    assert(N == H * W * 2);
-    std::vector<float> out_hls(N);
-    std::vector<float> out_cpu(N);
-    std::vector<float> diff(N);
-    std::vector<uint32_t> xor_diff(N);
-    hls_log_norm(in.data(), out_hls.data(), N);
-    ddc::normalize_patch(in.data(), out_cpu.data(), H, W);
-    for (int i=0; i<N; i++) {
-        diff[i] = out_hls[i] - out_cpu[i];
-        xor_diff[i] = bit_cast_compat<uint32_t>(out_hls[i]) ^ bit_cast_compat<uint32_t>(out_cpu[i]);
-    }
-    return Diff{
-        diff,
-        xor_diff
-    };
-}
-
-void print_stats(const std::vector<float>& v) {
-    double mn = v[0], mx = v[0], sum = 0.0;
-    for (float x : v) {
-        mn = std::min(mn, (double)x);
-        mx = std::max(mx, (double)x);
-        sum += x;
-    }
-    const double mean = sum / v.size();
-    double sq = 0.0;
-    for (float x : v) {
-        sq += (x - mean) * (x - mean);
-    }
-    const double std_dev = std::sqrt(sq / v.size());
-    std::printf("min=%g max=%g avg=%g std=%g\n", mn, mx, mean, std_dev);
-}
-
-int print_bit_diffs(const std::vector<uint32_t>& v) {
-    size_t cnt = 0;
-    for (auto x : v) {
-        if (x != 0) {
-            cnt++;
-        }
-    }
-    std::printf("bit diffs=%ld\n", cnt);
-    return cnt;
 }
