@@ -8,6 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Build options
 # ---------------------------------------------------------------------------
 option(HAVE_DPU "Build with Vitis-AI VART/XIR DPU support (requires board libs)" ON)
+option(HAVE_HLS_KERNEL "Build the hls_kernel library (src/hls_kernel, no external deps)" ON)
 
 # Opt-in per-patch entropy-encode sub-stage profiler (symbuild / lookup / flush,
 # split EB vs GC). Off by default: zero overhead, byte-identical bitstream. See
@@ -67,6 +68,17 @@ target_include_directories(rans_cxx PUBLIC src/rans)
 if(DDC_RANS_PROFILE)
     target_compile_definitions(rans_cxx PUBLIC DDC_RANS_PROFILE)
     message(STATUS "DDC_RANS_PROFILE=ON — rANS encode sub-stage timers compiled in")
+endif()
+
+# ---------------------------------------------------------------------------
+# hls_kernel — host-side DMABuffer for the HLS kernel. Gated like HAVE_DPU.
+# ---------------------------------------------------------------------------
+if(HAVE_HLS_KERNEL)
+    add_library(hls_kernel STATIC src/hls_kernel/DMABuffer.cpp)
+    target_include_directories(hls_kernel PUBLIC src/hls_kernel)
+    message(STATUS "HAVE_HLS_KERNEL=ON — hls_kernel library enabled")
+else()
+    message(STATUS "HAVE_HLS_KERNEL=OFF — hls_kernel library skipped")
 endif()
 
 # ---------------------------------------------------------------------------

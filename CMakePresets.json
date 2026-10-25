@@ -31,6 +31,19 @@
             "inherits": "dpu-base",
             "binaryDir": "${sourceDir}/cmake-build-dpu-cross",
             "toolchainFile": "${sourceDir}/inference_cpp/cmake/aarch64-toolchain.cmake"
+        },
+        {
+            "name": "hls-kernel",
+            "displayName": "HLS kernel (host, no DPU)",
+            "description": "Host build of the hls_kernel library only (HAVE_HLS_KERNEL=ON, no DPU, no Vitis HLS csim)",
+            "binaryDir": "${sourceDir}/cmake-build-hls-kernel",
+            "cacheVariables": {
+                "HAVE_DPU": "OFF",
+                "HAVE_HLS_KERNEL": "ON",
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "BUILD_HLS_CSIM": "OFF"
+            }
         }
     ],
     "buildPresets": [
@@ -42,6 +55,11 @@
         {
             "name": "dpu-cross",
             "configurePreset": "dpu-cross",
+            "jobs": 4
+        },
+        {
+            "name": "hls-kernel",
+            "configurePreset": "hls-kernel",
             "jobs": 4
         }
     ]

@@ -5,6 +5,7 @@ project(SAR_DDC_FPGA CXX)
 # here; the Python code and the Makefile are not part of the CMake build.
 # Dev host has no Vitis-AI VART/XIR: default the DPU path off (override with -DHAVE_DPU=ON).
 set(HAVE_DPU OFF CACHE BOOL "Build with Vitis-AI VART/XIR DPU support")
+set(HAVE_HLS_KERNEL ON CACHE BOOL "Build the hls_kernel library (inference_cpp/src/hls_kernel)")
 
 add_subdirectory(inference_cpp)
 
