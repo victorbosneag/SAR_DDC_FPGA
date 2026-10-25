@@ -1,0 +1,48 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 21,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "dpu-base",
+            "hidden": true,
+            "description": "Vitis-AI VART/XIR DPU build of inference_cpp (HAVE_DPU=ON)",
+            "cacheVariables": {
+                "HAVE_DPU": "ON",
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "BUILD_HLS_CSIM": "OFF"
+            }
+        },
+        {
+            "name": "dpu",
+            "displayName": "DPU (native, ZCU102)",
+            "description": "Native aarch64 build on the board (PetaLinux toolchain, system VART/XIR/OpenCV/nlohmann)",
+            "inherits": "dpu-base",
+            "binaryDir": "${sourceDir}/cmake-build-dpu-preset"
+        },
+        {
+            "name": "dpu-cross",
+            "displayName": "DPU (cross, aarch64 from host)",
+            "description": "Cross-compile for the ZCU102 with inference_cpp/cmake/aarch64-toolchain.cmake; set PETALINUX_SYSROOT or pass -DSYSROOT=",
+            "inherits": "dpu-base",
+            "binaryDir": "${sourceDir}/cmake-build-dpu-cross",
+            "toolchainFile": "${sourceDir}/inference_cpp/cmake/aarch64-toolchain.cmake"
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "dpu",
+            "configurePreset": "dpu",
+            "jobs": 4
+        },
+        {
+            "name": "dpu-cross",
+            "configurePreset": "dpu-cross",
+            "jobs": 4
+        }
+    ]
+}

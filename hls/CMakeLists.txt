@@ -18,14 +18,30 @@ add_executable(log_norm_csim
   tb/log_norm_tb.cpp)
 target_include_directories(log_norm_csim PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
+  ${CMAKE_CURRENT_SOURCE_DIR}/../inference_cpp/src
   ${XILINX_HLS}/include)
 
 
 target_compile_options(log_norm_csim PRIVATE -Wno-unknown-pragmas -Wno-unused-label)
+
+# Vitis C-sim math: hls::log etc. live in the csim libraries, not in the headers.
+# Mirrors the link line in <vitis_work>/hls/csim/build/Makefile.rules (__SIM_MATHHLS__, __SIM_FPO__).
+target_compile_definitions(log_norm_csim PRIVATE __VITIS_HLS__ __HLS_CSIM__ __SIM_FPO__ __SIM_MATHHLS__ __DSP48E2__)
+target_link_directories(log_norm_csim PRIVATE ${XILINX_HLS}/lnx64/lib/csim ${XILINX_HLS}/lnx64/tools/fpo_v7_1)
+target_link_libraries(log_norm_csim PRIVATE
+  hlsm-CLANG39 hlsmc++-CLANG39 gmp mpfr Ip_floating_point_v7_1_bitacc_cmodel)
+set_target_properties(log_norm_csim PROPERTIES BUILD_RPATH "${XILINX_HLS}/lnx64/lib/csim;${XILINX_HLS}/lnx64/tools/fpo_v7_1")
 
 add_custom_target(csim_log_norm
   COMMAND log_norm_csim
   DEPENDS log_norm_csim
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   COMMENT "HLS C simulation: log_norm"
+  VERBATIM)
+
+# Removes only the HLS csim build outputs in this build tree (the Vitis work dir is untouched).
+add_custom_target(clean_hls
+  COMMAND ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE:log_norm_csim>
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/log_norm_csim.dir
+  COMMENT "Removing HLS build outputs"
   VERBATIM)
