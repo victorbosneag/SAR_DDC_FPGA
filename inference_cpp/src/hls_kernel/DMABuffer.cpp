@@ -19,7 +19,7 @@ namespace hls_kernel {
         base_path_ = base_path;
 
         std::ifstream(base_path + "phys_addr") >> std::hex >> phys_addr;
-        std::ifstream(base_path + "size") >> std::hex >> size_;
+        std::ifstream(base_path + "size") >> size_;
         fd = open(("/dev/" + buf_name).c_str(), O_RDWR);
         if (fd < 0) {
             throw std::runtime_error("Failed to open buffer " + buf_name);
