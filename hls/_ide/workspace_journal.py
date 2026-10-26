@@ -1,4 +1,4 @@
-# 2026-10-24T02:37:23.466899704
+# 2026-10-26T03:37:55.141361350
 import vitis
 
 client = vitis.create_client()
@@ -14,22 +14,4 @@ comp.run(operation="CO_SIMULATION")
 comp.run(operation="SYNTHESIS")
 
 comp.run(operation="CO_SIMULATION")
-
-comp.run(operation="SYNTHESIS")
-
-comp.run(operation="CO_SIMULATION")
-
-comp.run(operation="PACKAGE")
-
-comp.run(operation="PACKAGE")
-
-comp.run(operation="SYNTHESIS")
-
-comp.run(operation="PACKAGE")
-
-comp.run(operation="SYNTHESIS")
-
-comp.run(operation="PACKAGE")
-
-comp.run(operation="PACKAGE")
 
