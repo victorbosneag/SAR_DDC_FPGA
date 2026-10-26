@@ -100,11 +100,21 @@ if(HAVE_HLS_KERNEL)
     add_library(hls_kernel STATIC src/hls_kernel/DMABuffer.cpp
             src/hls_kernel/LogNormDriver.cpp
             src/hls_kernel/LogNormDriver.hpp
-            src/hls_kernel/vitis/xhls_log_norm_linux.c)
+            src/hls_kernel/vitis/xhls_log_norm.c
+            src/hls_kernel/vitis/xhls_log_norm_linux.c
+            src/hls_kernel/LogNorm.cpp
+            src/hls_kernel/LogNorm.hpp)
     target_include_directories(hls_kernel PUBLIC src/hls_kernel src/hls_kernel/vitis)
     target_link_libraries(hls_kernel PUBLIC patch_diff)
     target_compile_definitions(hls_kernel PRIVATE _GNU_SOURCE)
     add_dependencies(hls_kernel check_vitis_driver)
+
+    if(NOT NLOHMANN_JSON_INCLUDE_DIR)
+        message(FATAL_ERROR "bench_lognorm needs nlohmann/json (not found)")
+    endif()
+    add_executable(bench_lognorm src/benchmark/bench_lognorm.cpp)
+    target_include_directories(bench_lognorm PRIVATE src include ${NLOHMANN_JSON_INCLUDE_DIR})
+    target_link_libraries(bench_lognorm PRIVATE hls_kernel)
     message(STATUS "HAVE_HLS_KERNEL=ON — hls_kernel library enabled")
 else()
     message(STATUS "HAVE_HLS_KERNEL=OFF — hls_kernel library skipped")
