@@ -2,8 +2,8 @@
 // Created by victorbosneag on 10/25/26.
 //
 
-#ifndef SAR_DDC_FPGA_LOGNORM_HPP
-#define SAR_DDC_FPGA_LOGNORM_HPP
+#ifndef SAR_DDC_FPGA_LOGNORMDRIVER_HPP
+#define SAR_DDC_FPGA_LOGNORMDRIVER_HPP
 
 #include <string>
 
@@ -26,4 +26,4 @@ namespace hls_kernel {
     };
 }
 
-#endif //SAR_DDC_FPGA_LOGNORM_HPP
+#endif //SAR_DDC_FPGA_LOGNORMDRIVER_HPP
