@@ -3,8 +3,10 @@
 //
 
 
+#include <ap_int.h>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <iostream>
 #include <random>
 #include <string>
@@ -17,6 +19,7 @@
 #include "stream/patching.hpp"
 #include "tools/PatchDiff.hpp"
 #define LIMIT 3
+static constexpr size_t AXI_DEPTH = 32768;
 
 
 // Resolved from this source file's location, so the testbench runs from any working directory.
@@ -35,7 +38,29 @@ struct Diff {
     std::vector<uint32_t> bit_diff;
 };
 
-void hls_log_norm(const float* in_patch, float* out_patch, const int N);
+void hls_log_norm(const ap_uint<128>* in_patch, ap_uint<128>* out_patch, const int N);
+
+static std::vector<ap_uint<128>> pack_words(const std::vector<float>& v) {
+    std::vector<ap_uint<128>> words(v.size() / 4);
+    for (size_t i = 0; i < words.size(); ++i) {
+        for (int k = 0; k < 4; ++k) {
+            uint32_t u;
+            std::memcpy(&u, &v[4 * i + k], sizeof(u));
+            words[i].range(32 * k + 31, 32 * k) = u;
+        }
+    }
+    return words;
+}
+
+static void unpack_words(const std::vector<ap_uint<128>>& words, std::vector<float>& v) {
+    for (size_t i = 0; i < v.size() / 4; ++i) {
+        for (int k = 0; k < 4; ++k) {
+            const uint32_t u = static_cast<uint32_t>(words[i].range(32 * k + 31, 32 * k));
+            std::memcpy(&v[4 * i + k], &u, sizeof(u));
+        }
+    }
+}
+
 Diff diff_patches(const std::vector<float>& in, const int H, const int W);
 void print_stats(const std::vector<float>& v);
 int print_bit_diffs(const std::vector<uint32_t>& v);
@@ -61,7 +86,11 @@ int main() {
             int N = P * P * 2;
             std::vector<float> out_hls(N);
             std::vector<float> out_cpu(N);
-            hls_log_norm(patch.data(), out_hls.data(), N);
+            auto in_words = pack_words(patch);
+            in_words.resize(AXI_DEPTH);
+            std::vector<ap_uint<128>> out_words(AXI_DEPTH);
+            hls_log_norm(in_words.data(), out_words.data(), N);
+            unpack_words(out_words, out_hls);
             ddc::normalize_patch(patch.data(), out_cpu.data(), P, P);
             ddc::PatchDiff patch_diff(out_hls, out_cpu);
             ddc::Diff diff = patch_diff.get_diffs();
