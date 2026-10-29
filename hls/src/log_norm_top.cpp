@@ -7,13 +7,15 @@
 
 #define FLOAT float
 
+typedef ap_uint<128> word;
+
 
 union fu {
     uint32_t u;
     float f;
 };
 
-static void unpack_f32_128bit(ap_uint<128> x, FLOAT w[4]) {
+static void unpack_f32_128bit(word x, FLOAT w[4]) {
 #pragma HLS INLINE
 #pragma HLS ARRAY_PARTITION variable=w complete
     for (int i=0; i<4; i++) {
@@ -24,7 +26,7 @@ static void unpack_f32_128bit(ap_uint<128> x, FLOAT w[4]) {
     }
 }
 
-static ap_uint<128> pack_f32_128bit(FLOAT w[4]) {
+word pack_f32_128bit(FLOAT w[4]) {
 #pragma HLS INLINE
 #pragma HLS ARRAY_PARTITION variable=w complete
     ap_uint<128> x = 0;
@@ -38,7 +40,7 @@ static ap_uint<128> pack_f32_128bit(FLOAT w[4]) {
 }
 
 
-void hls_log_norm(const ap_uint<128>* in_patch, ap_uint<128>* out_patch, const int N) {
+void hls_log_norm(const word* in_patch, ap_uint<128>* out_patch, const int N) {
 
 
 #pragma HLS INTERFACE m_axi port=in_patch offset=slave bundle=gmem0 depth=32768
