@@ -4,6 +4,7 @@
 
 #include "constants.hpp"
 #include "hls_math.h"
+#include "hls_stream.h"
 
 #define FLOAT float
 
@@ -39,6 +40,37 @@ word pack_f32_128bit(FLOAT w[4]) {
     return x;
 }
 
+void load(const word* in, hls::stream<word>& stream, int n) {
+    for (int i=0; i<n; i++) {
+#pragma HLS PIPELINE II=1
+        stream.write(in[i]);
+    }
+}
+
+void compute(hls::stream<word>& in, hls::stream<word>& out, int n) {
+    const float denom = 2.0f * (static_cast<float>(ddc::AMP_MAX) - static_cast<float>(ddc::AMP_MIN));
+    for (int i = 0; i < n; ++i) {
+#pragma HLS PIPELINE II=1
+        auto in_val = in.read();
+        FLOAT amp[4], res[4];
+#pragma HLS ARRAY_PARTITION variable=amp complete
+#pragma HLS ARRAY_PARTITION variable=res complete
+        unpack_f32_128bit(in_val, amp);
+        for (int k = 0; k < 4; ++k) {
+#pragma HLS UNROLL
+            float logI = hls::log(amp[k] * amp[k] + static_cast<float>(ddc::EPS));
+            res[k] = (logI - 2.0f * static_cast<float>(ddc::AMP_MIN)) / denom;
+        }
+        out.write(pack_f32_128bit(res));
+    }
+}
+
+void write(word* out, hls::stream<word>& stream, int n) {
+    for (int i=0; i<n; i++) {
+#pragma HLS PIPELINE II=1
+        out[i] = stream.read();
+    }
+}
 
 void hls_log_norm(const word* in_patch, ap_uint<128>* out_patch, const int N) {
 
@@ -50,19 +82,14 @@ void hls_log_norm(const word* in_patch, ap_uint<128>* out_patch, const int N) {
 #pragma HLS INTERFACE s_axilite port=N
 #pragma HLS INTERFACE s_axilite port=return
 
-    const float denom = 2.0f * (static_cast<float>(ddc::AMP_MAX) - static_cast<float>(ddc::AMP_MIN));
-    const int n_words = N / 4;
-    for (int i = 0; i < n_words; ++i) {
-#pragma HLS PIPELINE II=1
-        FLOAT amp[4], res[4];
-#pragma HLS ARRAY_PARTITION variable=amp complete
-#pragma HLS ARRAY_PARTITION variable=res complete
-        unpack_f32_128bit(in_patch[i], amp);
-        for (int k = 0; k < 4; ++k) {
-#pragma HLS UNROLL
-            float logI = hls::log(amp[k] * amp[k] + static_cast<float>(ddc::EPS));
-            res[k] = (logI - 2.0f * static_cast<float>(ddc::AMP_MIN)) / denom;
-        }
-        out_patch[i] = pack_f32_128bit(res);
-    }
+    hls::stream<word> stream_in("input stream");
+    hls::stream<word> stream_out("output stream");
+
+#pragma HLS STREAM variable=stream_in depth=2 // cosim obtained value
+#pragma HLS STREAM variable=stream_out depth=2 // cosim obtained value
+
+#pragma HLS DATAFLOW
+    load(in_patch, stream_in, N / 4);
+    compute(stream_in, stream_out, N / 4);
+    write(out_patch, stream_out, N / 4);
 }

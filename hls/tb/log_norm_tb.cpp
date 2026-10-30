@@ -18,7 +18,7 @@
 #include "tile_source.hpp"
 #include "stream/patching.hpp"
 #include "tools/PatchDiff.hpp"
-#define LIMIT 3
+#define LIMIT 1
 static constexpr size_t AXI_DEPTH = 32768;
 
 
