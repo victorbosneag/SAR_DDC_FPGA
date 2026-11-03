@@ -34,7 +34,7 @@ namespace hls_kernel {
 
         std::lock_guard lock(mtx);
         std::memcpy(in_dma.data(), in, bytes);
-        log_norm_core_(in_dma, out_dma, H, W);
+        log_norm_core_(in_dma, out_dma,0, 0, H, W);
         std::memcpy(out, out_dma.data(), bytes);
     }
 

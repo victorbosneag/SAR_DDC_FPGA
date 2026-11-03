@@ -15,7 +15,7 @@ namespace hls_kernel {
         ~LogNormCore() = default;
         LogNormCore(const LogNormCore&) = delete;
         LogNormCore& operator=(const LogNormCore&) = delete;
-        void operator()(DMABuffer& in_dma, DMABuffer& out_dma, int H, int W);
+        void operator()(DMABuffer& in_dma, DMABuffer& out_dma, int in_off, int out_off, int H, int W);
     private:
         LogNormDriver drv;
     };

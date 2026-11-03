@@ -17,7 +17,7 @@ namespace hls_kernel {
         ~LogNormDriver() { XHls_log_norm_Release(&ip_); }
         LogNormDriver(const LogNormDriver&) = delete;
         LogNormDriver& operator=(const LogNormDriver&) = delete;
-        void configure(const DMABuffer& in, const DMABuffer& out, uint32_t n);
+        void configure(const DMABuffer& in, const DMABuffer& out, uint32_t in_off, uint32_t out_off, uint32_t n);
         void start();
         void wait();
         void run() { start(); wait(); };

@@ -32,8 +32,15 @@ namespace hls_kernel {
         close(fd);
         fd = -1;
 
-        std::ofstream(base_path + "sync_offset") << 0 << std::flush;
-        std::ofstream(base_path + "sync_size") << size_ << std::flush;
+        sync_offset_file_.open(base_path + "sync_offset");
+        sync_size_file_.open(base_path + "sync_size");
+        if (!sync_offset_file_ || !sync_size_file_) {
+            munmap(virtual_addr, size_);
+            throw std::runtime_error("Failed to open sync_offset/sync_size for " + buf_name);
+        }
+
+        set_sync_offset(0);
+        set_sync_size(size_);
         set_sync_direction(sync_direction);
 
     }
@@ -41,7 +48,40 @@ namespace hls_kernel {
         std::ofstream(base_path_ + "sync_direction") << static_cast<int>(direction) << std::flush;
         sync_direction_ = direction;
     }
+    void DMABuffer::write_sysfs_value(std::ofstream &file, size_t value, const char *attr) {
+        file.seekp(0);
+        file << value << std::flush;
+        if (!file) {
+            throw std::runtime_error("Failed to write " + std::string(attr) + " of " + buf_name_);
+        }
+    }
+    void DMABuffer::set_sync_size(size_t size) {
+        if (size == sync_size_) return;
+        write_sysfs_value(sync_size_file_, size, "sync_size");
+        sync_size_ = size;
+    }
+    void DMABuffer::set_sync_offset(size_t offset) {
+        if (offset == sync_offset_) return;
+        write_sysfs_value(sync_offset_file_, offset, "sync_offset");
+        sync_offset_ = offset;
+    }
 
+    void DMABuffer::sync_for_device(size_t sync_size, size_t sync_offset) {
+        if (sync_offset + sync_size > size_) {
+            throw std::logic_error("Sync range out of bounds!");
+        }
+        set_sync_size(sync_size);
+        set_sync_offset(sync_offset);
+        sync_for_device();
+    }
+    void DMABuffer::sync_for_cpu(size_t sync_size, size_t sync_offset) {
+        if (sync_offset + sync_size > size_) {
+            throw std::logic_error("Sync range out of bounds!");
+        }
+        set_sync_size(sync_size);
+        set_sync_offset(sync_offset);
+        sync_for_cpu();
+    }
     void DMABuffer::sync_for_device() {
         if (sync_direction_ == SyncDirection::FromDevice) {
             throw std::logic_error("Sync for device on a FromDevice buffer");
