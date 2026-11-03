@@ -5,6 +5,7 @@
 #include "constants.hpp"
 #include "hls_math.h"
 #include "hls_stream.h"
+#include "hls_burst_maxi.h"
 
 #define FLOAT float
 
@@ -27,7 +28,7 @@ static void unpack_f32_128bit(word x, FLOAT w[4]) {
     }
 }
 
-word pack_f32_128bit(FLOAT w[4]) {
+word pack_f32_128bit(const FLOAT w[4]) {
 #pragma HLS INLINE
 #pragma HLS ARRAY_PARTITION variable=w complete
     ap_uint<128> x = 0;
@@ -48,7 +49,7 @@ void load(const word* in, hls::stream<word>& stream, int n) {
 }
 
 void compute(hls::stream<word>& in, hls::stream<word>& out, int n) {
-    const float denom = 2.0f * (static_cast<float>(ddc::AMP_MAX) - static_cast<float>(ddc::AMP_MIN));
+    constexpr float denom = 2.0f * (static_cast<float>(ddc::AMP_MAX) - static_cast<float>(ddc::AMP_MIN));
     for (int i = 0; i < n; ++i) {
 #pragma HLS PIPELINE II=1
         auto in_val = in.read();
@@ -75,9 +76,9 @@ void write(word* out, hls::stream<word>& stream, int n) {
 void hls_log_norm(const word* in_patch, ap_uint<128>* out_patch, const int N) {
 
 
-#pragma HLS INTERFACE m_axi port=in_patch offset=slave bundle=gmem0 depth=32768
+#pragma HLS INTERFACE m_axi port=in_patch offset=slave bundle=gmem0 depth=32768 max_read_burst_length=64
 #pragma HLS INTERFACE s_axilite port=in_patch
-#pragma HLS INTERFACE m_axi port=out_patch offset=slave bundle=gmem0 depth=32768
+#pragma HLS INTERFACE m_axi port=out_patch offset=slave bundle=gmem0 depth=32768 max_write_burst_length=64
 #pragma HLS INTERFACE s_axilite port=out_patch
 #pragma HLS INTERFACE s_axilite port=N
 #pragma HLS INTERFACE s_axilite port=return
