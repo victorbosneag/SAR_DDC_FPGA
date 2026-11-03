@@ -11,7 +11,7 @@ namespace hls_kernel {
     LogNorm::LogNorm(const std::string &uio_name, const std::string &in_buf_name,
                      const std::string &out_buf_name, int H, int W)
         : H_max(H), W_max(W),
-          drv(uio_name),
+          log_norm_core_(uio_name),
           in_dma(in_buf_name, SyncDirection::ToDevice),
           out_dma(out_buf_name, SyncDirection::FromDevice) {
         if (H <= 0 || W <= 0) {
@@ -34,10 +34,7 @@ namespace hls_kernel {
 
         std::lock_guard lock(mtx);
         std::memcpy(in_dma.data(), in, bytes);
-        in_dma.sync_for_device();
-        drv.configure(in_dma, out_dma, n);
-        drv.run();
-        out_dma.sync_for_cpu();
+        log_norm_core_(in_dma, out_dma, H, W);
         std::memcpy(out, out_dma.data(), bytes);
     }
 

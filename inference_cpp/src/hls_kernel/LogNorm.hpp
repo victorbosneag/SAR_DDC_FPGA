@@ -8,6 +8,7 @@
 #include <string>
 
 #include "DMABuffer.hpp"
+#include "LogNormCore.hpp"
 #include "LogNormDriver.hpp"
 
 namespace hls_kernel {
@@ -22,7 +23,7 @@ namespace hls_kernel {
     private:
         std::mutex mtx;
         int H_max, W_max;
-        LogNormDriver drv;
+        LogNormCore log_norm_core_;
         DMABuffer in_dma;
         DMABuffer out_dma;
     };

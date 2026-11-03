@@ -103,7 +103,9 @@ if(HAVE_HLS_KERNEL)
             src/hls_kernel/vitis/xhls_log_norm.c
             src/hls_kernel/vitis/xhls_log_norm_linux.c
             src/hls_kernel/LogNorm.cpp
-            src/hls_kernel/LogNorm.hpp)
+            src/hls_kernel/LogNorm.hpp
+            src/hls_kernel/LogNormCore.cpp
+            src/hls_kernel/LogNormCore.hpp)
     target_include_directories(hls_kernel PUBLIC src/hls_kernel src/hls_kernel/vitis)
     target_link_libraries(hls_kernel PUBLIC patch_diff)
     target_compile_definitions(hls_kernel PRIVATE _GNU_SOURCE)
