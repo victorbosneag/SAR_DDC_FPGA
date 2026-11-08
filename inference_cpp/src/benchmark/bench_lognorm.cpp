@@ -1,7 +1,7 @@
 //
 // Created by victorbosneag on 10/26/26.
 //
-// Benchmark: log-normalisation on the HLS kernel (hls_kernel::LogNorm) vs the CPU transforms
+// Benchmark: log-normalisation on the HLS kernel (hls_kernel::LogNormCore) vs the CPU transforms
 // in patch_transforms.hpp (scalar + NEON), on patches cut from the SLC test tile (same data and
 // patch grid as hls/tb/log_norm_tb.cpp).
 //
@@ -23,7 +23,10 @@
 
 #include <nlohmann/json.hpp>
 
-#include "LogNorm.hpp"
+#include <cstring>
+
+#include "DMABuffer.hpp"
+#include "LogNormCore.hpp"
 #include "PatchDiff.hpp"
 #include "constants.hpp"
 #include "patch_transforms.hpp"
@@ -115,14 +118,26 @@ int main(int argc, char** argv)
         std::vector<std::vector<float>> out_cpu(np, std::vector<float>(n)),
             out_neon(np, std::vector<float>(n)), out_hw(np, std::vector<float>(n));
 
-        hls_kernel::LogNorm hw(UIO_NAME, IN_BUF_NAME, OUT_BUF_NAME, P, P);
+        hls_kernel::LogNormCore core(UIO_NAME);
+        hls_kernel::DMABuffer in_dma(IN_BUF_NAME, hls_kernel::SyncDirection::ToDevice);
+        hls_kernel::DMABuffer out_dma(OUT_BUF_NAME, hls_kernel::SyncDirection::FromDevice);
+        const size_t bytes = n * sizeof(float);
+        if (in_dma.size() < bytes * np || out_dma.size() < bytes * np)
+            throw std::runtime_error("DMA buffers smaller than " + std::to_string(np) + " patches");
+
+        for (int i = 0; i < np; ++i)
+            std::memcpy(static_cast<char*>(in_dma.data()) + i * bytes, in[i].data(), bytes);
 
         const double t_cpu = mean_ms_per_patch(
             [&](int i) { ddc::normalize_patch(in[i].data(), out_cpu[i].data(), P, P); }, np);
         const double t_neon = mean_ms_per_patch(
             [&](int i) { ddc::normalize_patch_neon(in[i].data(), out_neon[i].data(), P, P); }, np);
         const double t_hw = mean_ms_per_patch(
-            [&](int i) { hw(in[i].data(), out_hw[i].data(), P, P); }, np);
+            [&](int i) { core(in_dma, out_dma, i * static_cast<int>(bytes), i * static_cast<int>(bytes), P, P); },
+            np);
+
+        for (int i = 0; i < np; ++i)
+            std::memcpy(out_hw[i].data(), static_cast<char*>(out_dma.data()) + i * bytes, bytes);
 
         std::printf("%d patches of %dx%d (HW2)\n", np, P, P);
         std::printf("  cpu scalar : %8.3f ms/patch\n", t_cpu);
