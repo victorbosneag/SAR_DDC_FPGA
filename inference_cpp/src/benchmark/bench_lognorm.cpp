@@ -29,6 +29,7 @@
 #include "LogNormCore.hpp"
 #include "PatchDiff.hpp"
 #include "constants.hpp"
+#include "LogNorm.hpp"
 #include "patch_transforms.hpp"
 #include "stream/patching.hpp"
 #include "tile_source.hpp"
@@ -37,9 +38,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-constexpr const char* UIO_NAME = "lognorm";
-constexpr const char* IN_BUF_NAME = "log_norm_in";
-constexpr const char* OUT_BUF_NAME = "log_norm_out";
+
 
 constexpr int N_PATCHES = 8;  // patches taken from the tile, row-major over the snap grid
 constexpr int WARMUP_PASSES = 3;
@@ -118,9 +117,9 @@ int main(int argc, char** argv)
         std::vector<std::vector<float>> out_cpu(np, std::vector<float>(n)),
             out_neon(np, std::vector<float>(n)), out_hw(np, std::vector<float>(n));
 
-        hls_kernel::LogNormCore core(UIO_NAME);
-        hls_kernel::DMABuffer in_dma(IN_BUF_NAME, hls_kernel::SyncDirection::ToDevice);
-        hls_kernel::DMABuffer out_dma(OUT_BUF_NAME, hls_kernel::SyncDirection::FromDevice);
+        hls_kernel::LogNormCore core(hls_kernel::UIO_NAME);
+        hls_kernel::DMABuffer in_dma(hls_kernel::IN_BUF_NAME, hls_kernel::SyncDirection::ToDevice);
+        hls_kernel::DMABuffer out_dma(hls_kernel::OUT_BUF_NAME, hls_kernel::SyncDirection::FromDevice);
         const size_t bytes = n * sizeof(float);
         if (in_dma.size() < bytes * np || out_dma.size() < bytes * np)
             throw std::runtime_error("DMA buffers smaller than " + std::to_string(np) + " patches");
