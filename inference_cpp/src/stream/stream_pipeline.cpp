@@ -25,6 +25,7 @@
 #include "ddc_io.hpp"
 #include "tile_source.hpp"
 #include "patching.hpp"
+#include "hls_kernel/LogNorm.hpp"
 
 namespace ddc {
 namespace {
@@ -232,12 +233,18 @@ void fill_power(StreamResult& res, PowerSampler& ps) {
 StreamResult stream_compress_tile(const StreamOptions& opt) {
     const auto t0 = clk::now();
 
+    std::unique_ptr<hls_kernel::LogNorm> hw = nullptr;
+    if (opt.normalization_method == NormalizationMethod::Hardware) {
+        hw = std::make_unique<hls_kernel::LogNorm>(
+            hls_kernel::UIO_NAME, hls_kernel::IN_BUF_NAME, hls_kernel::OUT_BUF_NAME,
+            256, 256);
+    }
     std::string model_name;
     const uint8_t arch_id = resolve_arch(opt, model_name);
 
     BenchPipeline pipe(opt.xmodel, opt.params);  // loads xmodel + entropy tables
     const bool hyper = pipe.uses_hyper();
-    pipe.set_neon(opt.neon);
+    pipe.set_normalization_method(opt.normalization_method, hw.get());
     pipe.set_entropy_opt(opt.entropy);
     if (opt.s1) pipe.init_s1();  // channel-parallel g_a(real)‖g_a(imag)
 
@@ -357,6 +364,12 @@ StreamResult stream_compress_tile(const StreamOptions& opt) {
 StreamResult stream_compress_tile_p0(const StreamOptions& opt) {
     const auto t0 = clk::now();
 
+    std::unique_ptr<hls_kernel::LogNorm> hw = nullptr;
+    if (opt.normalization_method == NormalizationMethod::Hardware) {
+        hw = std::make_unique<hls_kernel::LogNorm>(
+            hls_kernel::UIO_NAME, hls_kernel::IN_BUF_NAME, hls_kernel::OUT_BUF_NAME,
+            256, 256);
+    }
     std::string model_name;
     const uint8_t arch_id = resolve_arch(opt, model_name);
 
@@ -398,7 +411,10 @@ StreamResult stream_compress_tile_p0(const StreamOptions& opt) {
         pipes.push_back(std::make_unique<BenchPipeline>(opt.xmodel, opt.params));
         if (opt.s1) pipes[0]->init_s1();
     }
-    for (auto& p : pipes) { p->set_neon(opt.neon); p->set_entropy_opt(opt.entropy); }
+    for (auto& p : pipes) {
+        p->set_normalization_method(opt.normalization_method, hw.get());
+        p->set_entropy_opt(opt.entropy);
+    }
     const bool hyper = pipes[0]->uses_hyper();
 
     StreamResult res;
@@ -648,7 +664,7 @@ StreamResult stream_decode_ddc(const StreamOptions& opt) {
 
     BenchPipeline pipe(opt.xmodel, opt.params);
     const bool hyper = pipe.uses_hyper();
-    pipe.set_neon(opt.neon);
+    pipe.set_normalization_method(opt.normalization_method);
 
     // Decodability guards — refuse a model/params mismatch loudly instead of decoding to garbage
     // (errors over silent fallbacks). arch_id {2,3} = SHyp/ResSHyp carry a hyperprior; the exact

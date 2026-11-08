@@ -28,7 +28,11 @@
 #include "dpu_runners.hpp"
 #endif
 
+namespace hls_kernel { class LogNorm; }
+
 namespace ddc {
+
+    enum class NormalizationMethod {Linear, NEON, Hardware};
 
 // ---------------------------------------------------------------------------
 // PatchState — all intermediate buffers for one 256×256 patch
@@ -130,10 +134,11 @@ public:
     void init_s1();
     bool has_s1() const { return has_s1_; }
 
-    // Toggle the NEON (--neon) path for stage_normalize / stage_denorm (default off = scalar).
-    // Runtime flag so scalar and NEON coexist in one binary for A/B comparison and rollback.
-    void set_neon(bool on) { use_neon_ = on; }
-    bool use_neon() const { return use_neon_; }
+    // Set the normalization path for stage_normalize / stage_denorm
+    // Runtime flag so all normalization methods coexist in one binary for A/B comparison and rollback.
+    // `hw` is required (non-null) for Hardware and ignored otherwise
+    void set_normalization_method(NormalizationMethod method, hls_kernel::LogNorm* hw = nullptr);
+    [[nodiscard]] NormalizationMethod get_normalization_method() const { return normalization_method_; }
 
     // Toggle the rANS entropy-coder optimization (4ddbcc8: flattened CDF + reciprocal,
     // divide-free flush) used by stage_eb_compress / stage_gc_compress. Default ON, so
@@ -220,7 +225,8 @@ private:
     GaussianConditional gc_;
     bool has_gc_  = false;
     bool has_s1_  = false;
-    bool use_neon_ = false;
+    NormalizationMethod normalization_method_ = NormalizationMethod::Linear;
+    std::function<void(const float*, float*, int, int)> hw_normalize_;
     bool use_entropy_opt_ = true;
 };
 

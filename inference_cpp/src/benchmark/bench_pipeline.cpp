@@ -20,6 +20,8 @@
 #include "constants.hpp"
 #include "patch_transforms.hpp"
 
+#include "hls_kernel/LogNorm.hpp"
+
 #ifdef HAVE_DPU
 #include "dpu_runners.hpp"
 #include "logger.hpp"
@@ -244,14 +246,33 @@ void BenchPipeline::init_s1()
 }
 
 // ---------------------------------------------------------------------------
-// Stage 0 — CPU normalise
+// Stage 0 — Normalise (CPU / PL)
 // ---------------------------------------------------------------------------
+void BenchPipeline::set_normalization_method(NormalizationMethod method, hls_kernel::LogNorm* hw)
+{
+    if (method == NormalizationMethod::Hardware) {
+        if (hw == nullptr)
+            throw std::runtime_error("Hardware normalization requires a LogNorm instance!");
+        hw_normalize_ = [hw](const float* in, float* out, int H, int W) { (*hw)(in, out, H, W); };
+    } else {
+        hw_normalize_ = nullptr;
+    }
+    normalization_method_ = method;
+}
+
 void BenchPipeline::stage_normalize(PatchState& s)
 {
-    if (use_neon_)
-        normalize_patch_neon(s.noisy_hwc.data(), s.norm_hwc.data(), s.H, s.W);
-    else
-        normalize_patch(s.noisy_hwc.data(), s.norm_hwc.data(), s.H, s.W);
+    switch (normalization_method_) {
+        case NormalizationMethod::Hardware:
+            hw_normalize_(s.noisy_hwc.data(), s.norm_hwc.data(), s.H, s.W);
+            break;
+        case NormalizationMethod::NEON:
+            normalize_patch_neon(s.noisy_hwc.data(), s.norm_hwc.data(), s.H, s.W);
+            break;
+        case NormalizationMethod::Linear:
+            normalize_patch(s.noisy_hwc.data(), s.norm_hwc.data(), s.H, s.W);
+            break;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -424,10 +445,15 @@ void BenchPipeline::stage_gs_s1(PatchState& s)
 // ---------------------------------------------------------------------------
 void BenchPipeline::stage_denorm(PatchState& s)
 {
-    if (use_neon_)
+    switch (normalization_method_) {
+    case NormalizationMethod::Hardware:  // HLS kernel covers normalize only
+    case NormalizationMethod::NEON:
         denorm_to_lina_neon(s.recon_norm_logI.data(), s.recon_lina.data(), s.H, s.W);
-    else
+        break;
+    case NormalizationMethod::Linear:
         denorm_to_lina(s.recon_norm_logI.data(), s.recon_lina.data(), s.H, s.W);
+        break;
+    }
 }
 
 } // namespace ddc

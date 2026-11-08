@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "bench_pipeline.hpp"
+
 namespace ddc {
 
 struct StreamOptions {
@@ -31,7 +33,7 @@ struct StreamOptions {
     bool lane_major = false;         // --fanout: naive pipeline-major runner creation (baseline; else pinned)
     int threads = 3;                 // worker count for --p0 (= DPU lanes when --fanout)
     bool prefetch = false;           // double-buffer: read row-block N+1 while compressing N (windowed)
-    bool neon = false;               // NEON-vectorised normalize/denorm (else scalar libm)
+    NormalizationMethod normalization_method = NormalizationMethod::Linear; // normalize / denorm method (default Linear)
     bool entropy = false;            // rANS flattened-CDF + reciprocal coder (4ddbcc8); off = pre-opt CDF-lookup + divide baseline
     bool power = false;              // sample INA226/PMBus board power across the compress phase
     std::filesystem::path trace_out; // if set (--trace, --fanout only): dump per-lane stage timeline CSV

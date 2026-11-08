@@ -172,6 +172,17 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
+# bench_pipeline.cpp (shared by benchmark_hardware, stream_pipeline, dump_latents) includes
+# hls_kernel/LogNorm.hpp unconditionally for the hardware-normalisation path, so every target
+# that compiles it must link hls_kernel.
+# ---------------------------------------------------------------------------
+if(NLOHMANN_JSON_INCLUDE_DIR AND NOT TARGET hls_kernel)
+    message(FATAL_ERROR "benchmark_hardware / stream_pipeline / dump_latents compile "
+                        "bench_pipeline.cpp, which needs the hls_kernel library: "
+                        "configure with -DHAVE_HLS_KERNEL=ON")
+endif()
+
+# ---------------------------------------------------------------------------
 # benchmark_hardware — per-stage latency and throughput profiler
 # Requires nlohmann/json (same as inference_hybrid).
 # ---------------------------------------------------------------------------
@@ -185,7 +196,7 @@ if(NLOHMANN_JSON_INCLUDE_DIR)
     add_executable(benchmark_hardware ${BENCHMARK_SOURCES})
     target_include_directories(benchmark_hardware PRIVATE
         src src/benchmark include ${NLOHMANN_JSON_INCLUDE_DIR})
-    target_link_libraries(benchmark_hardware PRIVATE inference_lib)
+    target_link_libraries(benchmark_hardware PRIVATE inference_lib hls_kernel)
 else()
     message(STATUS "Skipping benchmark_hardware target (nlohmann/json not found)")
 endif()
@@ -219,7 +230,7 @@ if(NLOHMANN_JSON_INCLUDE_DIR)
     )
     target_include_directories(stream_pipeline PRIVATE
         src src/benchmark include ${NLOHMANN_JSON_INCLUDE_DIR})
-    target_link_libraries(stream_pipeline PRIVATE inference_lib)
+    target_link_libraries(stream_pipeline PRIVATE inference_lib hls_kernel)
 else()
     message(STATUS "Skipping stream_pipeline target (nlohmann/json not found)")
 endif()
@@ -235,7 +246,7 @@ if(NLOHMANN_JSON_INCLUDE_DIR)
         src/benchmark/bench_pipeline.cpp)
     target_include_directories(dump_latents PRIVATE
         src src/benchmark include ${NLOHMANN_JSON_INCLUDE_DIR})
-    target_link_libraries(dump_latents PRIVATE inference_lib)
+    target_link_libraries(dump_latents PRIVATE inference_lib hls_kernel)
 else()
     message(STATUS "Skipping dump_latents target (nlohmann/json not found)")
 endif()

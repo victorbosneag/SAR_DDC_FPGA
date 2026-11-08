@@ -43,7 +43,8 @@ int main(int argc, char** argv) {
             else if (a == "--lane-major") o.lane_major = true;
             else if (a == "--threads") o.threads = std::stoi(next());
             else if (a == "--prefetch") o.prefetch = true;
-            else if (a == "--neon") o.neon = true;
+            else if (a == "--neon") o.normalization_method = ddc::NormalizationMethod::NEON;
+            else if (a == "--hw-norm") o.normalization_method = ddc::NormalizationMethod::Hardware; // TODO add exclusive hw / neon (hw should not silently win)
             else if (a == "--entropy") o.entropy = true;
             else if (a == "--power") o.power = true;
             else if (a == "--trace") o.trace_out = next();
