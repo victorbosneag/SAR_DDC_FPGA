@@ -62,10 +62,13 @@ CONTAINER_NAME = "vai_container"
 ARCH_JSON_LOOKUP = {
     "ZCU102": "DDC_FPGA/scripts/fpga/deploy/DPU_archs/ZCU102_DPUCZDX8G_ISA1_B4096_arch.json",
     "Leopard": "DDC_FPGA/scripts/fpga/deploy/DPU_archs/KP-Labs_Leopard_DPUCZDX8G_ISA1_B1024_arch.json",
+    "ZCU102-opt": "DDC_FPGA/scripts/fpga/deploy/DPU_archs/ZCU102_DPUCZDX8G_ISA1_B4096_arch_optimized.json",
 }
 TARGET_LOOKUP = {
     "ZCU102": "DPUCZDX8G_ISA1_B4096",
     "Leopard": "DPUCZDX8G_ISA1_B1024",
+    # Custom DPU build: the arch JSON is fingerprint-only (no target name), so the fingerprint is used.
+    "ZCU102-opt": "0x101000046010107",
 }
 
 FPGA_HOST = "ZCU102"
