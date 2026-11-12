@@ -13,7 +13,8 @@ set -e
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 VITIS_AI_ROOT="$(realpath "$SCRIPT_DIR/../../../")"
 
-IMAGE="xilinx/vitis-ai-pytorch-gpu:3.5.0.001-1eed93cde"
+#IMAGE="xilinx/vitis-ai-pytorch-gpu:3.5.0.001-1eed93cde"
+IMAGE="xilinx/vitis-ai-pytorch-cpu:latest"
 CONTAINER_NAME="vai_container"
 
 echo "Vitis-AI root : $VITIS_AI_ROOT"
@@ -28,11 +29,9 @@ echo "Starting container in detached mode..."
 docker run \
     --name "$CONTAINER_NAME" \
     --detach \
-    --gpus all \
+    --security-opt label=disable \
     --network host \
     -v /dev/shm:/dev/shm \
-    -v /opt/xilinx/dsa:/opt/xilinx/dsa \
-    -v /opt/xilinx/overlaybins:/opt/xilinx/overlaybins \
     -v "$VITIS_AI_ROOT":/vitis_ai_home \
     -v "$VITIS_AI_ROOT":/workspace \
     -w /workspace \
