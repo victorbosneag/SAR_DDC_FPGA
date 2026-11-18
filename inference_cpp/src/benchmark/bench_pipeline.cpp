@@ -123,11 +123,19 @@ void BenchPipeline::adopt_runner(const std::string& role, DPUSubgraphRunner&& r)
 // ---------------------------------------------------------------------------
 // make_patch_state
 // ---------------------------------------------------------------------------
-PatchState BenchPipeline::make_patch_state(int H, int W) const
+PatchState BenchPipeline::make_patch_state(int H, int W, hls_kernel::LogNorm* hw, int slot) const
 {
-    PatchState s;
+    std::pmr::memory_resource* in_mr  = std::pmr::get_default_resource();
+    std::pmr::memory_resource* out_mr = std::pmr::get_default_resource();
+    if (hw) {
+        in_mr  = &hw->in_resource(slot);
+        out_mr = &hw->out_resource(slot);
+    }
+
+    PatchState s(in_mr, out_mr);
     s.H = H;
     s.W = W;
+    s.slot = slot;
 
     s.noisy_hwc.resize(static_cast<size_t>(H * W * 2));
     s.norm_hwc .resize(static_cast<size_t>(H * W * 2));
@@ -253,7 +261,7 @@ void BenchPipeline::set_normalization_method(NormalizationMethod method, hls_ker
     if (method == NormalizationMethod::Hardware) {
         if (hw == nullptr)
             throw std::runtime_error("Hardware normalization requires a LogNorm instance!");
-        hw_normalize_ = [hw](const float* in, float* out, int H, int W) { (*hw)(in, out, H, W); };
+        hw_normalize_ = [hw](int H, int W, int slot) { hw->run(H, W, slot); };
     } else {
         hw_normalize_ = nullptr;
     }
@@ -264,7 +272,7 @@ void BenchPipeline::stage_normalize(PatchState& s)
 {
     switch (normalization_method_) {
         case NormalizationMethod::Hardware:
-            hw_normalize_(s.noisy_hwc.data(), s.norm_hwc.data(), s.H, s.W);
+            hw_normalize_(s.H, s.W, s.slot);
             break;
         case NormalizationMethod::NEON:
             normalize_patch_neon(s.noisy_hwc.data(), s.norm_hwc.data(), s.H, s.W);
