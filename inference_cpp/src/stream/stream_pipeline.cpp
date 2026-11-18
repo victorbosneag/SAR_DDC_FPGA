@@ -265,7 +265,7 @@ StreamResult stream_compress_tile(const StreamOptions& opt) {
     const int grid_a = static_cast<int>(row_offs.size());  // azimuth patch-rows
     const int grid_r = static_cast<int>(col_offs.size());  // range patch-cols
 
-    PatchState s = pipe.make_patch_state(P, P);
+    PatchState s = pipe.make_patch_state(P, P, hw.get());
     std::vector<DdcRecord> records;
     records.reserve(static_cast<size_t>(grid_a) * grid_r);
 
@@ -438,8 +438,11 @@ StreamResult stream_compress_tile_p0(const StreamOptions& opt) {
     std::vector<DdcRecord> records(static_cast<size_t>(n));
     std::vector<PatchState> states;
     states.reserve(static_cast<size_t>(K));
-    for (int k = 0; k < K; ++k)
-        states.push_back(pipes[opt.fanout ? static_cast<size_t>(k) : 0]->make_patch_state(P, P));
+    if (hw && K > hls_kernel::SLOT_CNT_MAX)
+        throw std::runtime_error("--hw-norm gives each worker its own DMA slot: --threads must be <= " +
+                                 std::to_string(hls_kernel::SLOT_CNT_MAX));
+    for (int k = 0; k < K; ++k)  // worker k -> DMA slot k
+        states.push_back(pipes[opt.fanout ? static_cast<size_t>(k) : 0]->make_patch_state(P, P, hw.get(), k));
     std::vector<LanePerf> lane_perf(static_cast<size_t>(K));
     for (int k = 0; k < K; ++k) lane_perf[static_cast<size_t>(k)].lane = k;
     std::mutex dpu_mtx;  // used only by the shared-pipeline (non-fanout) path
