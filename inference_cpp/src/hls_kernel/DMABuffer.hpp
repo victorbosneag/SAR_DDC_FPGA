@@ -29,6 +29,7 @@ namespace hls_kernel {
         [[nodiscard]] uint64_t phys() const { return phys_addr; }
         [[nodiscard]] void* data() const { return virtual_addr; }
         [[nodiscard]] size_t size() const { return size_; }
+        [[nodiscard]] DMABuffer* addr() const { return static_cast<DMABuffer *>(virtual_addr); }
     private:
         std::string buf_name_;
         std::string base_path_;
