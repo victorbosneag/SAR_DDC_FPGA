@@ -26,7 +26,7 @@ namespace hls_kernel {
     constexpr int W_MAX_PATCH = 256;
     constexpr int PATCH_SIZE = H_MAX_PATCH * W_MAX_PATCH * 2;
     constexpr int PATCH_BYTES = PATCH_SIZE * sizeof(float);
-    constexpr int SLOT_CNT_MAX = 8;
+    constexpr int SLOT_CNT_MAX = 12;
 
     class LogNorm {
 
