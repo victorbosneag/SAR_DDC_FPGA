@@ -16,7 +16,8 @@ static const char* USAGE =
     "--out <out.ddc>\n"
     "                       [--manifest <manifest.json>] [--tile-id <name>] [--max-rows N]\n"
     "                       [--overlap N] [--windowed] [--s1] [--p0] [--fanout] [--lane-major] [--threads N] [--prefetch] [--neon] [--entropy]\n"
-    "                       [--power] [--trace <file.csv>] [--verbose]   |   --neon-check  (NEON err)";
+    "                       [--power] [--trace <file.csv>] [--json <report.json>] [--verbose]\n"
+    "                       |   --neon-check  (NEON err)";
 
 int main(int argc, char** argv) {
     ddc::StreamOptions o;
@@ -48,6 +49,7 @@ int main(int argc, char** argv) {
             else if (a == "--entropy") o.entropy = true;
             else if (a == "--power") o.power = true;
             else if (a == "--trace") o.trace_out = next();
+            else if (a == "--json") { o.json = true; o.json_report_file = next(); }
             else if (a == "--verbose") o.verbose = true;
             else if (a == "-h" || a == "--help") { std::printf("%s\n", USAGE); return 0; }
             else if (a == "--neon-check") {
@@ -78,10 +80,18 @@ int main(int argc, char** argv) {
             throw std::runtime_error("--trace records the per-lane fan-out timeline (add --fanout)");
         if (o.lane_major && !o.fanout)
             throw std::runtime_error("--lane-major is a --fanout allocation baseline (add --fanout)");
+        if (o.json && o.json_report_file.empty())
+            throw std::runtime_error("--json needs a report file path");
 
         const ddc::StreamResult r =
             decoding ? ddc::stream_decode_ddc(o)
                      : (o.p0 ? ddc::stream_compress_tile_p0(o) : ddc::stream_compress_tile(o));
+
+        if (o.json) {
+            r.to_json(o.json_report_file);
+            std::printf("json report -> %s\n", o.json_report_file.c_str());
+        }
+
         if (decoding) {
             std::printf("stream_pipeline decode: %d patches -> %s (%llu B)\n", r.n_patches,
                         o.out_ddc.string().c_str(), static_cast<unsigned long long>(r.file_bytes));
@@ -108,11 +118,13 @@ int main(int argc, char** argv) {
                 // %.3f, not the %.1f above: these are the serialized ones, and the smallest
                 // (eb_compress/eb_decompress) are ~0.1 ms/patch, so the extra digits keep the
                 // per-stage sums exact rather than merely close.
-                std::printf("  dpu-split(ms): g_a=%.3f h_a=%.3f h_s=%.3f\n", r.t_ga_ms, r.t_ha_ms,
-                            r.t_hs_ms);
+                // Stages that never ran (unset optional) print as 0
+                std::printf("  dpu-split(ms): g_a=%.3f h_a=%.3f h_s=%.3f\n", r.t_ga_ms.value_or(0.0),
+                            r.t_ha_ms.value_or(0.0), r.t_hs_ms.value_or(0.0));
                 std::printf("  entropy-split(ms): eb_compress=%.3f eb_decompress=%.3f "
                             "gc_compress=%.3f\n",
-                            r.t_eb_compress_ms, r.t_eb_decompress_ms, r.t_gc_compress_ms);
+                            r.t_eb_compress_ms.value_or(0.0), r.t_eb_decompress_ms.value_or(0.0),
+                            r.t_gc_compress_ms.value_or(0.0));
             }
             // Per-lane placement diagnosis: g_a ms/call vs the 1-lane solo — ~1.0x = clean (own core),
             // >~1.25x = that lane's g_a is queued behind another on a shared core. Uniform inflation is

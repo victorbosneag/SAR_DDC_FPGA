@@ -18,10 +18,12 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory_resource>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "DMABuffer.hpp"
 #include "entropy_models.hpp"
 
 #ifdef HAVE_DPU
@@ -40,12 +42,19 @@ namespace ddc {
 struct PatchState {
     // Patch spatial dimensions (set by BenchPipeline::make_patch_state)
     int H = 0, W = 0;
+    int slot = 0; // LogNorm DMA slot (for Hardware path)
+
+    // noisy_hwc / norm_hwc are pmr so the Hardware path can place them in the LogNorm DMA slot;
+    // with the default resource they behave like std::vector<float>.
+    explicit PatchState(std::pmr::memory_resource* in_mr  = std::pmr::get_default_resource(),
+                        std::pmr::memory_resource* out_mr = std::pmr::get_default_resource())
+        : noisy_hwc(in_mr), norm_hwc(out_mr) {}
 
     // Input (caller fills noisy_hwc before calling stage_normalize)
-    std::vector<float> noisy_hwc;        // [H*W*2] raw complex, interleaved re/im
+    std::pmr::vector<float> noisy_hwc;   // [H*W*2] raw complex, interleaved re/im
 
     // After stage_normalize
-    std::vector<float> norm_hwc;         // [H*W*2]
+    std::pmr::vector<float> norm_hwc;    // [H*W*2]
 
     // stage_ga: split norm_hwc, run g_a on each channel, interleave
     std::vector<float> real_ch;          // [H*W]
@@ -151,7 +160,7 @@ public:
 
     // Allocate a PatchState with all buffers pre-sized for this model's output
     // shapes and H×W input.  Call once per worker; reuse across iterations.
-    PatchState make_patch_state(int H, int W) const;
+    PatchState make_patch_state(int H, int W, hls_kernel::LogNorm* hw = nullptr, int slot = 0) const;
 
     // ------------------------------------------------------------------
     // Pipeline stages — call in the order appropriate for the scenario.
@@ -226,7 +235,7 @@ private:
     bool has_gc_  = false;
     bool has_s1_  = false;
     NormalizationMethod normalization_method_ = NormalizationMethod::Linear;
-    std::function<void(const float*, float*, int, int)> hw_normalize_;
+    std::function<void(int, int, int)> hw_normalize_;
     bool use_entropy_opt_ = true;
 };
 

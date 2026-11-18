@@ -9,12 +9,26 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "bench_pipeline.hpp"
 
 namespace ddc {
+
+// Accumulator over an optional: unset (nullopt) = stage never ran on this path/architecture;
+// the first += engages it, so a set value of 0 means "ran, took no time" and stays distinct.
+template <typename T>
+struct AccOptional : std::optional<T> {
+
+    using std::optional<T>::optional;
+
+    AccOptional& operator+=(const T& d) {
+        this->emplace(this->value_or(T{}) + d);
+        return *this;
+    }
+};
 
 struct StreamOptions {
     std::filesystem::path xmodel;    // active_model/*.xmodel
@@ -38,6 +52,8 @@ struct StreamOptions {
     bool power = false;              // sample INA226/PMBus board power across the compress phase
     std::filesystem::path trace_out; // if set (--trace, --fanout only): dump per-lane stage timeline CSV
     bool verbose = false;
+    bool json = false;               // if set a json is outputed with all data from StreamResult
+    std::string json_report_file; // file report is outputted to if json is set.
 };
 
 // Per-lane timing for --fanout diagnosis (empty unless fanout). Each lane = one worker owning its
@@ -66,15 +82,22 @@ struct StreamResult {
     // (stream_compress_tile); the two aggregates stay the sums, so downstream readers are unaffected.
     // Names match benchmark_hardware's StageTimer labels (bench_configs.cpp) so a seq breakdown and
     // an s0 one compare key-for-key. The p0/fan-out paths leave these at 0: their per-lane totals
-    // live in lane_perf.
-    double t_ga_ms = 0, t_ha_ms = 0, t_hs_ms = 0;
-    double t_eb_compress_ms = 0, t_eb_decompress_ms = 0, t_gc_compress_ms = 0;
+    // live in lane_perf. Stages the architecture does not run (h_*, eb_decompress, gc_compress for FP/ResFP)
+    // stay unset, so they are distinguishable from a measured 0.
+    AccOptional<double> t_ga_ms, t_ha_ms, t_hs_ms;
+    AccOptional<double> t_eb_compress_ms, t_eb_decompress_ms, t_gc_compress_ms;
     // power (only when --power and INA226 sensors present)
     bool power_ok = false;
     double avg_power_w = 0.0;                     // MPSoC group (PS+PL) mean over the compress phase
     double energy_j = 0.0;                        // avg_power_w * window duration
     std::map<std::string, double> power_groups;   // mean W per rail-group (DPU_fabric, PS, PL, …)
     std::vector<LanePerf> lane_perf;              // per-lane timing (only populated by --fanout)
+
+    // Write this result as indented JSON to `path` (--json report). Sections: grid/size counts,
+    // timing_ms (buckets), stages_ms (per-stage split), power, lanes (--fanout), and datetime.
+    // Stages that never ran and an unmeasured power sample are null, not 0.
+    // Throws std::runtime_error if the file cannot be written.
+    void to_json(const std::filesystem::path& path) const;
 };
 
 // Compress a whole tile into a .ddc. Throws std::runtime_error on any missing/invalid input.

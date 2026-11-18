@@ -7,6 +7,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <fstream>
 #include <memory>
@@ -25,6 +26,7 @@
 #include "ddc_io.hpp"
 #include "tile_source.hpp"
 #include "patching.hpp"
+#include "utils.hpp"
 #include "hls_kernel/LogNorm.hpp"
 
 namespace ddc {
@@ -229,6 +231,66 @@ void fill_power(StreamResult& res, PowerSampler& ps) {
 }
 
 }  // namespace
+
+void StreamResult::to_json(const std::filesystem::path& path) const {
+
+    auto opt_json = [](const AccOptional<double>& v) -> nlohmann::json {
+        return v ? nlohmann::json(*v) : nlohmann::json(nullptr);
+    };
+
+    // Wall-clock time the result was written, local time with UTC offset (ISO 8601).
+    char datetime[64];
+    const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    std::tm local{};
+    localtime_r(&now, &local);
+    std::strftime(datetime, sizeof(datetime), "%Y-%m-%dT%H:%M:%S%z", &local);
+
+    nlohmann::json j;
+    j["datetime"] = datetime;
+    j["grid_r"] = grid_r;
+    j["grid_a"] = grid_a;
+    j["n_patches"] = n_patches;
+    j["payload_bytes"] = payload_bytes;
+    j["file_bytes"] = file_bytes;
+    j["bpp"] = bpp;
+
+    j["timing_ms"] = {
+        {"read", t_read_ms},         {"patchify", t_patchify_ms}, {"normalize", t_normalize_ms},
+        {"dpu", t_dpu_ms},           {"entropy", t_entropy_ms},   {"write", t_write_ms},
+        {"total", t_total_ms},
+    };
+    j["stages_ms"] = {
+        {"g_a", opt_json(t_ga_ms)},
+        {"h_a", opt_json(t_ha_ms)},
+        {"h_s", opt_json(t_hs_ms)},
+        {"eb_compress", opt_json(t_eb_compress_ms)},
+        {"eb_decompress", opt_json(t_eb_decompress_ms)},
+        {"gc_compress", opt_json(t_gc_compress_ms)},
+    };
+
+    j["power"] = {
+        {"ok", power_ok},
+        {"avg_power_w", power_ok ? nlohmann::json(avg_power_w) : nlohmann::json(nullptr)},
+        {"energy_j", power_ok ? nlohmann::json(energy_j) : nlohmann::json(nullptr)},
+        {"groups_w", power_groups},
+    };
+
+    j["lanes"] = nlohmann::json::array();
+    for (const LanePerf& L : lane_perf) {
+        j["lanes"].push_back({
+            {"lane", L.lane},
+            {"patches", L.patches},
+            {"ga_ms", L.ga_ms},
+            {"ha_ms", L.ha_ms},
+            {"hs_ms", L.hs_ms},
+            {"normalize_ms", L.normalize_ms},
+            {"entropy_ms", L.entropy_ms},
+        });
+    }
+
+    utils::jsonio::save(j, path);
+}
+
 
 StreamResult stream_compress_tile(const StreamOptions& opt) {
     const auto t0 = clk::now();
