@@ -68,14 +68,19 @@ def _ssim_map(x: np.ndarray, y: np.ndarray, data_range: float, sigma: float = 1.
     matches it within ~3e-4 on small inputs. Standard Wang SSIM (k1=0.01, k2=0.03, Gaussian
     sigma=1.5). Returns the map so callers can average it over sub-regions (seam / interior).
     """
+    from concurrent.futures import ThreadPoolExecutor
+
     from scipy.ndimage import gaussian_filter
 
     c1, c2 = (0.01 * data_range) ** 2, (0.03 * data_range) ** 2
-    mx, my = gaussian_filter(x, sigma), gaussian_filter(y, sigma)
+    with ThreadPoolExecutor(5) as ex:
+        mx, my, xx, yy, xy = ex.map(
+            lambda a: gaussian_filter(a, sigma), (x, y, x * x, y * y, x * y)
+        )
     mx2, my2, mxy = mx * mx, my * my, mx * my
-    vx = gaussian_filter(x * x, sigma) - mx2
-    vy = gaussian_filter(y * y, sigma) - my2
-    vxy = gaussian_filter(x * y, sigma) - mxy
+    vx = xx - mx2
+    vy = yy - my2
+    vxy = xy - mxy
     return ((2 * mxy + c1) * (2 * vxy + c2)) / ((mx2 + my2 + c1) * (vx + vy + c2))
 
 

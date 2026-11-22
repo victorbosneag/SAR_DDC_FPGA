@@ -1,4 +1,5 @@
 import math
+import os
 from typing import Dict, Literal, Optional, Tuple, Union
 
 import numpy as np
@@ -17,6 +18,9 @@ from torchmetrics.image import (
 )
 
 from src.utils.constants import AMP_LIN_99, AMP_MAX, AMP_MIN, EPS
+
+if "OMP_NUM_THREADS" not in os.environ:
+    torch.set_num_threads(os.cpu_count() or 1)
 
 
 def get_all_distortion_metrics(
