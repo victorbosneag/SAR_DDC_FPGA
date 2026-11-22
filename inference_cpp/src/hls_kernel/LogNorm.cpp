@@ -43,7 +43,7 @@ namespace hls_kernel {
         }
         check_slot(slot);
         std::lock_guard<std::mutex> lk(ip_mtx_);
-        log_norm_core_(in_dma, out_dma,slot * PATCH_SIZE, slot * PATCH_SIZE, H, W);
+        log_norm_core_(in_dma, out_dma,slot * PATCH_BYTES, slot * PATCH_BYTES, H, W);
     }
 
     void LogNorm::operator()(const float *in, float *out, int H, int W) {
