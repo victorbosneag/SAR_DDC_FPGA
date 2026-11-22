@@ -1,0 +1,9 @@
+{
+    "lib": "libvart-dpu-runner.so",
+    "filename": "FactorizedPriorDPUWrapper_pt.xmodel",
+    "kernel": [
+        "subgraph_FactorizedPriorDPUWrapper__FactorizedPriorDPUWrapper_Sequential_g_s__ConvTranspose2d_3__ret",
+        "subgraph_FactorizedPriorDPUWrapper__FactorizedPriorDPUWrapper_Sequential_g_a__Conv2d_3__ret_11"
+    ],
+    "target": "DPUCZDX8G_ISA1_B4096"
+}

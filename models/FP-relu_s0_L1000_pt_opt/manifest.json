@@ -1,0 +1,12 @@
+{
+    "model_name": "FP-relu_s0_L1000_pt",
+    "wandb_run_id": "u67t5325",
+    "compiled_at": "2026-05-21 17:47:27",
+    "trained_at": "2026-05-14_14-56-24",
+    "original_run_dir": "/mnt/vitisAI/Vitis-AI/DDC_FPGA/logs/train/sar_ddc/factorizedprior/multiruns/2026-05-14_14-56-24/9",
+    "seed": 0,
+    "lambda": 1000,
+    "activation": "relu",
+    "loss": "MerlinRDLoss",
+    "no_output_padding": true
+}
