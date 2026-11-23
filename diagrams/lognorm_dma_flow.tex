@@ -1,0 +1,139 @@
+% LogNorm DMA flow: one call to hls_kernel::LogNorm::operator() on the ZCU102.
+% Sources: inference_cpp/src/hls_kernel/{LogNorm,LogNormCore,LogNormDriver,DMABuffer}.cpp,
+%          hls/src/log_norm_top.cpp.
+% Steps 3 and 9 (cache clean / invalidate) are what the external u-dma-buf kernel module
+% does on sync_for_device / sync_for_cpu; that module is not part of this repo.
+%
+% Drawn at single-column width (IEEE \columnwidth = 3.5 in): include with
+%   \includegraphics{diagrams/lognorm_dma_flow.pdf}   (no scaling, fonts stay 7-8 pt)
+% Build: latexmk -pdf lognorm_dma_flow.tex   (needs: standalone, tikz, tex-gyre, bera)
+\documentclass[tikz,border=0.25pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{tgtermes}
+\usepackage[scaled=0.84]{beramono}
+\usetikzlibrary{arrows.meta,calc}
+
+% ---- lane x positions (cm) ---------------------------------------------------
+\def\xC{0.75}  % CPU
+\def\xS{2.85}  % u-dma-buf
+\def\xB{4.75}  % in buffer
+\def\xP{6.55}  % HLS IP
+\def\xO{8.12}  % out buffer
+\def\gap{0.17} % arrow start offset from a lifeline (clears the step badge)
+\def\act{0.08} % half-width of an activation bar
+\def\xL{0.0}   % frame left / right
+\def\xR{8.85}
+
+% ---- row y positions (cm) ----------------------------------------------------
+\def\yOuter{-0.62} \def\yInner{-1.52}
+\def\yA{-1.28}  % 1  memcpy in
+\def\yB{-2.17}  % 2  sync_for_device
+\def\yCc{-2.77} % 3  cache clean
+\def\yD{-3.40}  % 4  AXI-Lite config
+\def\yE{-4.00}  % 5  ap_start
+\def\yFr{-4.58} % 6  burst read
+\def\yFw{-5.22} %    burst write
+\def\yG{-5.80}  % 7  poll ap_done
+\def\yH{-6.42}  % 8  sync_for_cpu
+\def\yI{-7.02}  % 9  cache invalidate
+\def\yInnerEnd{-7.32}
+\def\yJ{-7.78}  % 10 memcpy out
+\def\yEnd{-8.08}
+
+\tikzset{
+  font=\footnotesize,
+  hdr/.style={draw, fill=white, align=center, minimum width=1.42cm, minimum height=0.74cm,
+              inner sep=1pt, font=\footnotesize},
+  lifeline/.style={draw=black!45, line width=0.4pt, dash pattern=on 2pt off 1.5pt},
+  msg/.style={-{Stealth[length=1.8mm,width=1.3mm]}, line width=0.5pt},
+  cache/.style={msg, dash pattern=on 2.2pt off 1.3pt},
+  dma/.style={-{Stealth[length=2.2mm,width=1.8mm]}, line width=1.3pt},
+  lbl/.style={above=0.9pt, fill=white, inner sep=0.8pt, font=\scriptsize},
+  num/.style={circle, draw, fill=white, line width=0.4pt, inner sep=0pt, minimum size=2.9mm,
+              font=\fontsize{5.5}{6}\selectfont},
+  actbar/.style={draw, line width=0.4pt},
+  frame/.style={draw, line width=0.5pt},
+}
+% UML combined-fragment tag: \fragtag{x}{y-top}{width}{text}
+\newcommand{\fragtag}[4]{%
+  \draw[fill=white, line width=0.5pt] (#1,#2) -- ++(#3,0) -- ++(0,-0.22) -- ++(-0.1,-0.1)
+        -- ($(#1,#2)+(0,-0.32)$) -- cycle;
+  \node[anchor=west, inner sep=1.5pt, font=\fontsize{6}{7}\selectfont\ttfamily]
+        at ($(#1,#2)+(0,-0.16)$) {#4};}
+\newcommand{\id}[1]{\texttt{#1}}
+
+\begin{document}
+\begin{tikzpicture}
+
+  % ---- frames ------------------------------------------------------------------
+  \draw[frame] (\xL,\yOuter) rectangle (\xR,\yEnd);
+  \draw[frame] (\xL+0.12,\yInner) rectangle (\xR-0.12,\yInnerEnd);
+
+  % ---- lane headers + lifelines ----------------------------------------------
+  \foreach \x/\name/\what in {\xC/CPU/user space, \xS/u-dma-buf/kernel,
+                              \xB/In buffer/DDR, \xP/HLS IP/PL, \xO/Out buffer/DDR} {
+    \draw[lifeline] (\x,-0.37) -- (\x,\yEnd);
+    \node[hdr] at (\x,0) {\name\\[-2pt]{\scriptsize\itshape \what}};
+  }
+
+  \fragtag{\xL}{\yOuter}{2.25}{LogNorm::operator()}
+  \fragtag{\xL+0.12}{\yInner}{2.55}{LogNormCore::operator()}
+
+  % ---- activation bars: CPU busy-waits, IP runs (ap_start -> ap_done) --------
+  \draw[actbar, fill=white]    (\xC-\act,\yE) rectangle (\xC+\act,\yG);
+  \draw[actbar, fill=black!15] (\xP-\act,\yE) rectangle (\xP+\act,\yG);
+
+  % ---- 1  memcpy in ------------------------------------------------------------
+  \draw[msg] (\xC+\gap,\yA) -- (\xB,\yA) node[lbl, midway] {\id{memcpy}};
+  \node[num] at (\xC,\yA) {1};
+
+  % ---- 2  sync_for_device -----------------------------------------------------
+  \draw[msg] (\xC+\gap,\yB) -- (\xS,\yB) node[lbl, midway] {\id{sync\_for\_device}};
+  \node[num] at (\xC,\yB) {2};
+
+  % ---- 3  cache clean -----------------------------------------------------------
+  \draw[cache] (\xS+\gap,\yCc) -- (\xB,\yCc) node[lbl, midway] {cache clean};
+  \node[num] at (\xS,\yCc) {3};
+
+  % ---- 4  AXI-Lite configuration ---------------------------------------------
+  \draw[msg] (\xC+\gap,\yD) -- (\xP-\act,\yD)
+    node[lbl, midway] {AXI-Lite: \id{in\_patch}, \id{out\_patch}, \id{N}};
+  \node[num] at (\xC,\yD) {4};
+
+  % ---- 5  start ----------------------------------------------------------------
+  \draw[msg] (\xC+\act,\yE) -- (\xP-\act,\yE) node[lbl, midway] {\id{ap\_start}};
+  \node[num] at (\xC-0.3,\yE) {5};
+
+  % ---- 6  IP streams the patch (load / compute / write overlap) --------------
+  \draw[dma] (\xB+\gap,\yFr) -- (\xP-\act,\yFr) node[lbl, midway] {burst read};
+  \node[num] at (\xB,\yFr) {6};
+  \node[anchor=east, font=\scriptsize\itshape, inner sep=1pt]
+    at (\xP-\act-0.04,{(\yFr+\yFw)/2}) {log-norm};
+  \draw[dma] (\xP+\act,\yFw) -- (\xO,\yFw) node[lbl, midway] {burst write};
+
+  % ---- 7  poll ap_done -------------------------------------------------------
+  \draw[msg] (\xC+\act,\yG+0.12) -- (\xP-\act,\yG+0.12)
+    node[lbl, midway] {poll \id{ap\_done}};
+  \node[num] at (\xC-0.3,\yG+0.12) {7};
+
+  % ---- 8  sync_for_cpu ----------------------------------------------------------
+  \draw[msg] (\xC+\gap,\yH) -- (\xS,\yH) node[lbl, midway] {\id{sync\_for\_cpu}};
+  \node[num] at (\xC,\yH) {8};
+
+  % ---- 9  cache invalidate ----------------------------------------------------
+  \draw[cache] (\xS+\gap,\yI) -- (\xO,\yI) node[lbl, midway] {cache invalidate};
+  \node[num] at (\xS,\yI) {9};
+
+  % ---- 10 memcpy out ----------------------------------------------------------
+  \draw[msg] (\xO,\yJ) -- (\xC+\gap,\yJ) node[lbl, midway] {\id{memcpy}};
+  \node[num] at (\xC,\yJ) {10};
+
+  % ---- legend ---------------------------------------------------------------
+  \begin{scope}[shift={(0.05,\yEnd-0.32)}, font=\scriptsize]
+    \draw[msg]   (0,0) -- (0.55,0);   \node[anchor=west, inner sep=1pt] at (0.6,0) {CPU access};
+    \draw[cache] (2.2,0) -- (2.75,0); \node[anchor=west, inner sep=1pt] at (2.8,0) {cache maintenance};
+    \draw[dma]   (5.1,0) -- (5.65,0); \node[anchor=west, inner sep=1pt] at (5.7,0) {DMA (\id{m\_axi})};
+  \end{scope}
+
+\end{tikzpicture}
+\end{document}

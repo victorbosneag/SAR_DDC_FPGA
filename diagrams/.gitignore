@@ -1,0 +1,6 @@
+# LaTeX build by-products (keep .tex sources and the rendered .pdf)
+*.aux
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.log
