@@ -134,7 +134,7 @@ set(CORE_SOURCES
 )
 
 if(NLOHMANN_JSON_INCLUDE_DIR)
-    list(APPEND CORE_SOURCES src/inference_runner.cpp)
+    list(APPEND CORE_SOURCES src/inference_runner.cpp src/utils.cpp)
 endif()
 
 if(HAVE_DPU)

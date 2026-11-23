@@ -22,6 +22,19 @@
       "-hls-sim-headers-dir=/tools/Xilinx/2025.2/Vitis/include",
       "-I../../inference_cpp/src",
       "-c",
+      "/home/victorbosneag/Documents/Uni/Thesis/SAR_DDC_FPGA/inference_cpp/src/tools/PatchDiff.cpp"
+    ],
+    "file": "/home/victorbosneag/Documents/Uni/Thesis/SAR_DDC_FPGA/inference_cpp/src/tools/PatchDiff.cpp"
+  },
+  {
+    "directory": "/home/victorbosneag/Documents/Uni/Thesis/SAR_DDC_FPGA/hls/log-norm",
+    "arguments": [
+      "/tools/Xilinx/2025.2/Vitis/lnx64/tools/vcxx/libexec/clang++",
+      "--gcc-toolchain=/tools/Xilinx/2025.2/Vitis/tps/lnx64/gcc-8.3.0",
+      "-fhls-tb",
+      "-hls-sim-headers-dir=/tools/Xilinx/2025.2/Vitis/include",
+      "-I../../inference_cpp/src",
+      "-c",
       "/home/victorbosneag/Documents/Uni/Thesis/SAR_DDC_FPGA/hls/tb/log_norm_tb.cpp"
     ],
     "file": "/home/victorbosneag/Documents/Uni/Thesis/SAR_DDC_FPGA/hls/tb/log_norm_tb.cpp"
