@@ -44,7 +44,7 @@ std::vector<RC> parse_patches(const std::string& spec) {
 
 // Copy the [P,P,2] window at (row0, col0) out of a [.,W,2] tile into dst (matches
 // stream_pipeline.cpp's fill_patch — kept local since that one isn't exported).
-void fill_patch(std::vector<float>& dst, const ddc::Tile& tile, int row0, int col0, int P) {
+void fill_patch(std::pmr::vector<float>& dst, const ddc::Tile& tile, int row0, int col0, int P) {
     for (int i = 0; i < P; ++i) {
         const float* row = tile.data.data() + ((static_cast<size_t>(row0) + i) * tile.W + col0) * 2;
         std::memcpy(dst.data() + static_cast<size_t>(i) * P * 2, row,
