@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""run_stream_remote.py — encode + decode a tile on the board over ssh, then score it on the host.
+From Python: ``run_stream_remote(label, enc_flags=..., ...)`` returns the scores dict.
+"""
+
+import argparse
+import json
+import shlex
+import subprocess
+import sys
+from concurrent.futures import Executor, Future
+from pathlib import Path
+from typing import List, Optional, Union
+
+import rootutils
+
+root = rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
+
+from scripts.evaluation.score_norm_compare import score_pair, tile_amplitude  # noqa: E402
+from scripts.evaluation.stitch_ddc import stitch  # noqa: E402
+
+DEFAULT_FLAGS = "--p0 --fanout --windowed --prefetch --entropy --overlap 2 --threads 3 --hw-norm"
+
+
+def ssh(host: str, remote_cmd: str) -> None:
+    """Run ``remote_cmd`` on the board; raise on non-zero exit. Output streams to the terminal."""
+    print(f"[ssh {host}] {remote_cmd}", flush=True)
+    subprocess.run(["ssh", host, remote_cmd], check=True)
+
+
+def scp_from(host: str, remote: str, local: Path) -> None:
+    local.parent.mkdir(parents=True, exist_ok=True)
+    print(f"[scp] {host}:{remote} -> {local}", flush=True)
+    subprocess.run(["scp", f"{host}:{remote}", str(local)], check=True)
+
+
+def decode_flags(enc_flags: List[str]) -> List[str]:
+    """Flags the decode run needs: only the normalization method (--neon); decode has no HW path."""
+    return ["--neon"] if "--neon" in enc_flags else []
+
+
+def run_board(
+    label: str,
+    flags: List[str],
+    host: str,
+    board_dir: str,
+    model: str,
+    board_tile: str,
+    board_out: str,
+    out: Path,
+) -> None:
+    """Board phase: encode, decode, copy the three result files into ``out``. Must stay serial across runs."""
+    m, bo = model, board_out
+    ddc, recon, js = f"{bo}/{label}.ddc", f"{bo}/{label}_recon.npy", f"{bo}/{label}_encode.json"
+    base = f"build_cpp/stream_pipeline --xmodel {m}/*.xmodel --params {m}/entropy_params"
+    enc = " ".join([base, f"--manifest {m}/manifest.json", f"--tile {board_tile}", f"--out {ddc}",
+                    f"--json {js}", *map(shlex.quote, flags)])
+    dec = " ".join([base, f"--decode {ddc}", f"--out {recon}", *decode_flags(flags)])
+    ssh(host, f"set -e; cd {shlex.quote(board_dir)}; mkdir -p {bo}; {enc}")
+    ssh(host, f"set -e; cd {shlex.quote(board_dir)}; {dec}")
+    for name in (f"{label}.ddc", f"{label}_recon.npy", f"{label}_encode.json"):
+        scp_from(host, f"{board_dir}/{bo}/{name}", out / name)
+
+
+def score_run(label: str, enc_flags: str, tile: Union[str, Path], out: Path) -> dict:
+    """Host phase: stitch + score the files in ``out`` and write ``<label>_scores.json``. No board access."""
+    for name in (f"{label}.ddc", f"{label}_recon.npy"):
+        if not (out / name).exists():
+            raise FileNotFoundError(out / name)
+
+    recon_full, _ = stitch(str(out / f"{label}.ddc"), str(out / f"{label}_recon.npy"))
+    scores = score_pair(recon_full, tile_amplitude(Path(tile)))
+    scores["label"] = label
+    scores["enc_flags"] = enc_flags
+    enc_json = out / f"{label}_encode.json"
+    if enc_json.exists():
+        scores["encode_report"] = json.loads(enc_json.read_text())
+    (out / f"{label}_scores.json").write_text(json.dumps(scores, indent=2))
+    print(f"[score] {label}: " + "  ".join(f"{k}={v:.4f}" for k, v in scores.items() if isinstance(v, float)))
+    print(f"[score] wrote {out / f'{label}_scores.json'}", flush=True)
+    return scores
+
+
+def run_stream_remote(
+    label: str,
+    enc_flags: str = DEFAULT_FLAGS,
+    host: str = "caps-fpga",
+    board_dir: str = "/root/SAR_DDC",
+    model: str = "active_model",
+    board_tile: str = "data/stream_tile_1k_i16.npy",
+    board_out: str = "stream_remote",
+    tile: Union[str, Path] = root / "data/stream_tile_1k_i16.npy",
+    out_dir: Union[str, Path] = root / "results/stream_remote",
+    skip_board: bool = False,
+    executor: Optional[Executor] = None,
+) -> Union[dict, "Future[dict]"]:
+    """Encode + decode on the board, copy back, stitch and score.
+
+    Returns the scores dict, or — when ``executor`` is given — a Future of it: the board phase still runs
+    (and blocks) in the caller, but stitching/scoring is submitted to ``executor`` so the host works on
+    run N while the board already runs N+1. Use a single-worker executor to keep host scoring ordered;
+    call ``.result()`` on the futures to surface scoring errors.
+
+    label: run name; prefixes every output file.
+    enc_flags: extra stream_pipeline flags for the encode (``--json`` is added automatically).
+    host / board_dir: ssh alias and project dir on the board.
+    model / board_tile / board_out: model dir, tile and output dir on the board (relative to board_dir).
+    tile: host copy of the input tile (scoring reference).
+    out_dir: host output dir.
+    skip_board: reuse files already in out_dir (score only).
+    """
+    out = Path(out_dir)
+    flags = shlex.split(enc_flags)
+    if "--json" in flags:
+        raise ValueError("--json is added automatically; drop it from enc_flags")
+
+    if not skip_board:
+        run_board(label, flags, host, board_dir, model, board_tile, board_out, out)
+
+    if executor is not None:
+        return executor.submit(score_run, label, enc_flags, tile, out)
+    return score_run(label, enc_flags, tile, out)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--label", required=True, help="run name; prefixes every output file")
+    ap.add_argument("--enc-flags", default=DEFAULT_FLAGS, help="extra stream_pipeline flags for the encode")
+    ap.add_argument("--host", default="caps-fpga", help="ssh host alias")
+    ap.add_argument("--board-dir", default="/root/SAR_DDC", help="project dir on the board")
+    ap.add_argument("--model", default="active_model", help="model dir on the board (relative to --board-dir)")
+    ap.add_argument("--board-tile", default="data/stream_tile_1k_i16.npy", help="tile on the board")
+    ap.add_argument("--board-out", default="stream_remote", help="output dir on the board (relative)")
+    ap.add_argument("--tile", default=str(root / "data/stream_tile_1k_i16.npy"), help="host copy of the tile (reference)")
+    ap.add_argument("--out-dir", default=str(root / "results/stream_remote"), help="host output dir")
+    ap.add_argument("--skip-board", action="store_true", help="reuse files already in --out-dir (score only)")
+    a = ap.parse_args()
+    try:
+        run_stream_remote(
+            a.label, enc_flags=a.enc_flags, host=a.host, board_dir=a.board_dir, model=a.model,
+            board_tile=a.board_tile, board_out=a.board_out, tile=a.tile, out_dir=a.out_dir,
+            skip_board=a.skip_board,
+        )
+    except (ValueError, FileNotFoundError) as e:
+        sys.exit(str(e))
+
+
+if __name__ == "__main__":
+    main()
