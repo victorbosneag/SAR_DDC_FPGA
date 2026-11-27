@@ -1,0 +1,24 @@
+# Build output
+/build
+/export
+
+# Object and dependency files
+*.o
+*.d
+
+# Logs
+/logs
+*.log
+
+# Lock files
+*.lock
+
+# Bitstream and binary artifacts
+*.bin
+*.pdi
+.vitisWorkspace.json
+
+# Vitis IDE state
+_ide/logs
+_ide/.wsdata
+_ide/workspace_journal_*.py

@@ -42,9 +42,28 @@ add_custom_target(csim_log_norm
   COMMENT "HLS C simulation: log_norm"
   VERBATIM)
 
+add_executable(entropy_encode_csim
+  src/entropy_encode_top.cpp
+  tb/entropy_encode_tb.cpp)
+target_include_directories(entropy_encode_csim PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+  ${CMAKE_CURRENT_SOURCE_DIR}/../inference_cpp/src
+  ${XILINX_HLS}/include)
+target_compile_options(entropy_encode_csim PRIVATE -Wno-unknown-pragmas -Wno-unused-label)
+target_compile_definitions(entropy_encode_csim PRIVATE __VITIS_HLS__ __HLS_CSIM__)
+
+add_custom_target(csim_entropy_encode
+  COMMAND entropy_encode_csim
+  DEPENDS entropy_encode_csim
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+  COMMENT "HLS C simulation: entropy_encode"
+  VERBATIM)
+
 # Removes only the HLS csim build outputs in this build tree (the Vitis work dir is untouched).
 add_custom_target(clean_hls
   COMMAND ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE:log_norm_csim>
   COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/log_norm_csim.dir
+  COMMAND ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE:entropy_encode_csim>
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/entropy_encode_csim.dir
   COMMENT "Removing HLS build outputs"
   VERBATIM)
