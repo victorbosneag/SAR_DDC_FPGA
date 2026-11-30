@@ -22,3 +22,6 @@
 _ide/logs
 _ide/.wsdata
 _ide/workspace_journal_*.py
+
+# Generated headers (tools/gen_eb_tables.cpp)
+src/gen/

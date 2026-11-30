@@ -22,6 +22,7 @@
  */
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -30,6 +31,23 @@
 #include "rans/rans_interface_cxx.hpp"
 
 namespace ddc {
+
+// Portable banker's rounding (round-half-to-even), independent of FPU mode.
+// This matches numpy.round() and torch.round() exactly, including for values
+// that land on exactly 0.5.  std::rint also uses round-to-nearest-even but
+// reads the FPU rounding mode register, which VART/XIR may have changed.
+inline int32_t round_half_to_even(float v)
+{
+    float flr = std::floor(v);
+    float diff = v - flr;
+    if (diff < 0.5f)
+        return static_cast<int32_t>(flr);
+    if (diff > 0.5f)
+        return static_cast<int32_t>(flr) + 1;
+    // Exactly 0.5 — round to nearest even
+    int32_t i = static_cast<int32_t>(flr);
+    return (i % 2 == 0) ? i : i + 1;
+}
 
 // ---------------------------------------------------------------------------
 // EntropyBottleneck
@@ -60,6 +78,15 @@ public:
 
     int channels() const { return channels_; }
     bool is_loaded() const { return loaded_; }
+
+    // Read-only access to the loaded tables (used by hls/tools/gen_eb_tables.cpp).
+    // enc_syms()[enc_row_offsets()[c] + v] is symbol v of channel c,
+    // v = 0 .. cdf_lengths()[c] - 2.
+    [[nodiscard]] const std::vector<int32_t>& cdf_lengths() const { return cdf_lengths_; }
+    [[nodiscard]] const std::vector<int32_t>& offsets() const { return offsets_; }
+    [[nodiscard]] const std::vector<float>& medians() const { return medians_; }
+    [[nodiscard]] const std::vector<Rans64EncSymbol>& enc_syms() const { return enc_syms_; }
+    [[nodiscard]] const std::vector<int32_t>& enc_row_offsets() const { return enc_row_offsets_; }
 
 private:
     int channels_ = 0;

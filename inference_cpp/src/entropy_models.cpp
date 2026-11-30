@@ -42,23 +42,6 @@ namespace ddc
             return result;
         }
 
-        // Portable banker's rounding (round-half-to-even), independent of FPU mode.
-        // This matches numpy.round() and torch.round() exactly, including for values
-        // that land on exactly 0.5.  std::rint also uses round-to-nearest-even but
-        // reads the FPU rounding mode register, which VART/XIR may have changed.
-        inline int32_t round_half_to_even(float v)
-        {
-            float flr = std::floor(v);
-            float diff = v - flr;
-            if (diff < 0.5f)
-                return static_cast<int32_t>(flr);
-            if (diff > 0.5f)
-                return static_cast<int32_t>(flr) + 1;
-            // Exactly 0.5 — round to nearest even
-            int32_t i = static_cast<int32_t>(flr);
-            return (i % 2 == 0) ? i : i + 1;
-        }
-
     } // anonymous namespace
 
     // ---------------------------------------------------------------------------

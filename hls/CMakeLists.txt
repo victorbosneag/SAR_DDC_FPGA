@@ -42,6 +42,22 @@ add_custom_target(csim_log_norm
   COMMENT "HLS C simulation: log_norm"
   VERBATIM)
 
+# Generator for the entropy_encode EB tables. Run manually:
+#   gen_eb_tables <model_dir> hls/src/gen <out_fix>
+add_executable(gen_eb_tables
+  tools/gen_eb_tables.cpp
+  ../inference_cpp/src/entropy_models.cpp
+  ../inference_cpp/src/rans/rans_interface_cxx.cpp
+  ../inference_cpp/src/rans/rans_profile.cpp)
+target_include_directories(gen_eb_tables PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../inference_cpp/src
+  ${CMAKE_CURRENT_SOURCE_DIR}/../inference_cpp/src/rans
+  ${XILINX_HLS}/include)
+set_target_properties(gen_eb_tables PROPERTIES CXX_STANDARD 17)
+# Comment block put at the top of the generated header; read each time the generator runs.
+target_compile_definitions(gen_eb_tables PRIVATE
+  EB_DISCLAIMER_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tools/eb_disclaimer.txt")
+
 add_executable(entropy_encode_csim
   src/entropy_encode_top.cpp
   tb/entropy_encode_tb.cpp)
