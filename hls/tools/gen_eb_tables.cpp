@@ -14,6 +14,7 @@
 
 #include "../src/eb_types.hpp"
 #include "entropy_models.hpp"
+#include "value_range.hpp"
 
 namespace fs = std::filesystem;
 
@@ -84,8 +85,11 @@ std::string read_text_file(const fs::path &path) {
     return text.str();
 }
 
-void write_preamble(std::ostream &os, const std::string &disclaimer) {
+void write_disclaimer(std::ostream &os, const std::string &disclaimer) {
     write_comment(os, disclaimer);
+}
+
+void write_preamble(std::ostream &os) {
     os << "#pragma once\n\n"
        << "#include \"../eb_types.hpp\"\n\n"
        << "namespace eb_tables {\n\n";
@@ -137,7 +141,9 @@ void write_epilogue(std::ostream &os) {
 /// Emits the tables as separate const arrays, so each can become its own ROM.
 void write_tables(std::ostream &os, const EbTables &t, const std::string &disclaimer,
                   const std::string &model_name, int out_fix) {
-    write_preamble(os, disclaimer);
+    write_disclaimer(os, disclaimer);
+    write_comment(os, "NOTE " + get_value_range(t.lut, t.offset));
+    write_preamble(os);
     write_metadata(os, model_name, out_fix);
     write_enc_table(os, t);
     write_offsets(os, t);
