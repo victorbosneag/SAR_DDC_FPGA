@@ -58,6 +58,11 @@ set_target_properties(gen_eb_tables PROPERTIES CXX_STANDARD 17)
 target_compile_definitions(gen_eb_tables PRIVATE
   EB_DISCLAIMER_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tools/eb_disclaimer.txt")
 
+# Prints the range of lut - offset for the tables in src/gen/eb_tables.hpp. Run manually.
+# Not part of the default build, as the generated header is missing on a fresh clone.
+add_executable(value_range EXCLUDE_FROM_ALL tools/value_range.cpp)
+target_include_directories(value_range PRIVATE ${XILINX_HLS}/include)
+
 add_executable(entropy_encode_csim
   src/entropy_encode_top.cpp
   tb/entropy_encode_tb.cpp)
