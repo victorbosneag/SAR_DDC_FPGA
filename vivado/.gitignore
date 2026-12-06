@@ -1,0 +1,31 @@
+# Vivado generated project output (regenerable from .xpr / sources)
+*.cache/
+*.gen/
+*.hw/
+*.ip_user_files/
+*.runs/
+*.sim/
+*.tmp/
+.Xil/
+*.str
+
+# Logs, journals, backups
+*.jou
+*.log
+*.backup.jou
+*.backup.log
+vivado_*.str
+webtalk*
+usage_statistics_webtalk.*
+hs_err_pid*
+
+# Build artifacts (keep only if you intentionally version a release)
+*.bit
+*.bin
+*.ltx
+*.xsa
+*.dcp
+*.wdb
+*.xpe
+
+# Keep: *.xpr, *.srcs/ (RTL, constraints, block designs, IP .xci), and any .tcl scripts
