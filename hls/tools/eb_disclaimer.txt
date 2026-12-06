@@ -26,13 +26,12 @@ kMaxValue[c]
 kEncTable[c][value]
     Precomputed rANS constants, valid for value = 0 .. kMaxValue[c] (other entries are zero).
       freq       symbol frequency, out of 65536; renormalise if state >= freq << 47
-      rcp_freq   fixed-point reciprocal of freq, replaces the division
-      rcp_shift  extra right shift applied after the reciprocal multiply
-      bias       added to the new state (the CDF start; start + 65535 if freq == 1)
-      cmpl_freq  65536 - freq
+      rcp_freq   80-bit fixed-point reciprocal of freq (2^79 if freq == 1), replaces the division
+      start      CDF start of the symbol
     Encode step, after renormalisation:
-      quot  = (upper 64 bits of state * rcp_freq) >> rcp_shift
-      state = state + bias + quot * cmpl_freq
+      quot  = (state * rcp_freq) >> 79
+      rem   = (state - quot * freq) mod 65536
+      state = (quot << 16) | (start + rem)
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

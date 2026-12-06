@@ -22,12 +22,9 @@ namespace fs = std::filesystem;
 /// TODO tables that need to be precomputed
 /// 1. enc_table[256][27], indexed [c][value] (contents that are needed for rANS, scale_bits = 16)
 ///    Valid for value = 0 .. max_value[c]; zero-fill the rest of each row.
-///     1.1 rcp_freq   uint64_t (64 bits)
-///     1.2 rcp_shift  uint8_t  (4 bits)   0 .. 15
-///     1.3 bias       uint32_t (17 bits)  needs bit 17 when freq == 1: start + 65535
-///     1.4 freq       uint16_t (16 bits)  1 .. 65535
-///     1.5 cmpl freq (maybe?) = Complement of frequency: (1 << scale_bits) - freq
-///                    uint16_t (16 bits)  1 .. 65535
+///     1.1 rcp_freq   ap_uint<80>         Rans64EncSymbol.rcp_freq << (15 - rcp_shift); 2^79 if freq == 1
+///     1.2 start      uint16_t (16 bits)  cumulative frequency, 0 .. 65535
+///     1.3 freq       uint16_t (16 bits)  1 .. 65535
 /// 2. offset[256]     int8_t   (8 bits, signed)  per channel offset
 /// 3. max_value[256]  uint8_t  (5 bits)          per channel escape symbol, cdf_length[c] - 2
 /// 4. lut[256][256]   int16_t  (signed)          for quantization, indexed [c][q + 128]
@@ -63,9 +60,8 @@ void write_list(std::ostream &os, int n, int per_line, F write_item) {
 
 void write_entry(std::ostream &os, const EncEntry &e) {
     // Cast the ap_uint fields so they print as plain integers.
-    os << "{0x" << std::hex << e.rcp_freq << std::dec << "ULL, "
-       << static_cast<unsigned>(e.rcp_shift) << ", " << static_cast<unsigned>(e.bias) << ", "
-       << e.freq << ", " << e.cmpl_freq << '}';
+    os << "{ap_uint<80>(\"" << e.rcp_freq.to_string(16, false) << "\"), " << e.start << ", "
+       << e.freq << '}';
 }
 
 /// Writes each line of `text` as a // comment.
@@ -102,7 +98,7 @@ void write_metadata(std::ostream &os, const std::string &model_name, int out_fix
 }
 
 void write_enc_table(std::ostream &os, const EbTables &t) {
-    write_comment(os, "[channel][value]: {rcp_freq, rcp_shift, bias, freq, cmpl_freq}");
+    write_comment(os, "[channel][value]: {rcp_freq, start, freq}");
     os << "static const EncEntry kEncTable[EbTables::kChannels][EbTables::kValues] = ";
     write_list(os, EbTables::kChannels, 1, [&](int c) {
         write_list(os, EbTables::kValues, 1, [&](int v) { write_entry(os, t.enc_table[c][v]); });
@@ -186,11 +182,16 @@ std::unique_ptr<EbTables> compute_tables(const fs::path &params_dir, int out_fix
         for (int v = 0; v <= max_value; ++v) {
             const Rans64EncSymbol &src = syms[row_offsets[c] + v];
             EncEntry &dst = tables->enc_table[c][v];
-            dst.rcp_freq = src.rcp_freq;
-            dst.rcp_shift = checked(src.rcp_shift, 0, 15, "rcp_shift", c);
-            dst.bias = checked(src.bias, 0, (1 << 17) - 1, "bias", c);
+            // q = (x * rcp_freq) >> 79 is then a fixed slice. freq == 1 has no 64-bit reciprocal:
+            // 2^79 gives q = x exactly.
+            checked(src.rcp_shift, 0, 15, "rcp_shift", c);
+            dst.rcp_freq = (src.freq == 1) ? (ap_uint<80>(1) << 79)
+                                           : (ap_uint<80>(src.rcp_freq) << (15 - src.rcp_shift));
             dst.freq = checked(src.freq, 1, UINT16_MAX, "freq", c);
-            dst.cmpl_freq = checked(src.cmpl_freq, 1, UINT16_MAX, "cmpl_freq", c);
+            // Rans64EncSymbol only stores bias, which is start (freq >= 2) or start + M - 1
+            // (freq == 1, see Rans64EncSymbolInit), with M = 1 << 16.
+            const int64_t start = (src.freq == 1) ? int64_t{src.bias} - (UINT16_MAX) : int64_t{src.bias};
+            dst.start = checked(start, 0, UINT16_MAX, "start", c);
         }
 
         require(std::isfinite(medians[c]), "non-finite median in channel " + std::to_string(c));

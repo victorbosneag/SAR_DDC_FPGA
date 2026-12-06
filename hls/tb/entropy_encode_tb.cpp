@@ -29,8 +29,7 @@ static bool build_dec_tables() {
         for (int s = 0; s <= max_value; ++s) {
             const EncEntry &e = eb_tables::kEncTable[c][s];
             const uint32_t freq = e.freq;
-            const uint32_t bias = e.bias.to_uint();
-            const uint32_t start = (freq == 1) ? bias - ((1u << PRECISION) - 1u) : bias;
+            const uint32_t start = e.start;
             if (freq == 0 || start != expected) {
                 std::printf("bad table: channel %d symbol %d start=%u freq=%u expected start=%u\n",
                             c, s, start, freq, expected);

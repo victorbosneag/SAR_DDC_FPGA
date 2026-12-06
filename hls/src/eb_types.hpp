@@ -7,11 +7,9 @@
 
 /// 1. entry for rANS enc_table
 struct EncEntry {
-    uint64_t rcp_freq;
-    ap_uint<4> rcp_shift;
-    ap_uint<17> bias;
+    ap_uint<80> rcp_freq; // reciprocal of freq, pre-shifted so the quotient is a fixed bit slice
+    uint16_t start;
     uint16_t freq;
-    uint16_t cmpl_freq;
 };
 
 /// All precomputed entropy-coding tables for one model.
