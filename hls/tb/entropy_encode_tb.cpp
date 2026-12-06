@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -136,6 +137,8 @@ static bool run_case(const std::string &name, const int8_t *q, int H, int W) {
             return false;
         }
     }
+    // The kernel writes the words in reverse
+    std::reverse(out, out + n_words);
     if (!decode_and_check(name, q, n, out, n_words)) return false;
 
     std::printf("PASS %-28s %2dx%-2d n=%6d words=%6d\n", name.c_str(), H, W, n, n_words);
@@ -157,14 +160,30 @@ static double coded_bits(int c, int8_t q) {
            BYPASS_PRECISION * (1 + n_bypass);
 }
 
-int main() {
+int main(int argc, char **argv) {
+    // --lite: run only the cases with at most LITE_MAX_PIXELS pixels
+    bool lite = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--lite") {
+            lite = true;
+        } else {
+            std::printf("unknown argument '%s' (usage: %s [--lite])\n", argv[i], argv[0]);
+            return 1;
+        }
+    }
+
     if (!build_dec_tables()) return 1;
 
     static int8_t q[MAX_N];
     int n_fail = 0;
     int n_case = 0;
-
+    int n_skip = 0;
+    constexpr int LITE_MAX_PIXELS = 16;
     auto run = [&](const std::string &name, int H, int W) {
+        if (lite && H * W > LITE_MAX_PIXELS) {
+            ++n_skip;
+            return;
+        }
         ++n_case;
         if (!run_case(name, q, H, W)) ++n_fail;
     };
@@ -243,6 +262,9 @@ int main() {
         run("shape_" + std::to_string(s[0]) + "x" + std::to_string(s[1]), s[0], s[1]);
     }
 
-    std::printf("entropy_encode testbench: %d/%d cases passed\n", n_case - n_fail, n_case);
+    std::printf("entropy_encode testbench%s: %d/%d cases passed", lite ? " (lite)" : "",
+                n_case - n_fail, n_case);
+    if (n_skip > 0) std::printf(", %d skipped", n_skip);
+    std::printf("\n");
     return n_fail == 0 ? 0 : 1;
 }

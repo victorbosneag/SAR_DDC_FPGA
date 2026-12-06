@@ -1,10 +1,11 @@
 // FP entropy compression (rANS) as a dataflow chain:
-//   1. load_q:       burst-reads the DPU output from memory.
-//   2. forward_pass: maps each input to a table value and buffers all of them, then streams them
-//                    out last first, as rANS encodes in reverse.
+//   1. load_q:       reads the DPU output from memory, last element first (rANS encodes in
+//                    reverse).
+//   2. forward_pass: maps each input to its table value.
 //   3. reverse_pass: rANS-encodes one entry (table symbol or raw bypass bits) per iteration,
 //                    escaping values outside their table. The final state is emitted last.
-//   4. write_out:    reverses the word order in a buffer, then burst-writes it to memory.
+//   4. write_out:    burst-writes the words to memory in the order they arrive, i.e. reversed;
+//                    the caller reverses out[0 .. n_words) to get the bitstream.
 //
 // Escapes: a table codes values 0 .. max_value - 1 directly; index max_value is the escape bin.
 // For any other value (same scheme as inference_cpp/src/rans/rans_interface_cxx.cpp):
@@ -44,7 +45,8 @@ struct StreamWord {
 
 static void load_q(const int8_t *q, hls::stream<int8_t> &q_out, int H, int W) {
     const int n = H * W * EbTables::kChannels;
-    for (int i = 0; i < n; ++i) {
+
+    for (int i = n; i-- > 0;) {
 #pragma HLS PIPELINE II=1
 #pragma HLS LOOP_TRIPCOUNT max=MAX_N
         q_out.write(q[i]);
@@ -55,19 +57,12 @@ static void forward_pass(hls::stream<int8_t> &q_in, hls::stream<value_t> &values
     constexpr int C = EbTables::kChannels;
     const int n = H * W * C;
 
-    static value_t values[MAX_N];
-    for (int i = 0; i < n; ++i) {
+    for (int i = n; i-- > 0;) {
 #pragma HLS PIPELINE II=1
 #pragma HLS LOOP_TRIPCOUNT max=MAX_N
         const int c = i % C;
         const int8_t q = q_in.read();
-        values[i] = eb_tables::kLut[c][q + EbTables::kLutSize / 2] - eb_tables::kOffset[c].to_int();
-    }
-
-    for (int i = n; i-- > 0;) {
-#pragma HLS PIPELINE II=1
-#pragma HLS LOOP_TRIPCOUNT max=MAX_N
-        values_out.write(values[i]);
+        values_out.write(eb_tables::kLut[c][q + EbTables::kLutSize / 2] - eb_tables::kOffset[c].to_int());
     }
 }
 
@@ -83,7 +78,6 @@ enum class EncState : uint8_t {
 // still retaining good precision and allowing for high probability resolution.
 //
 // NOTE: With rANS, you need to encode symbols in *reverse order*. Likewise, the output is
-// written *backwards* (write_out restores the order). The decoder works forwards.
 static void reverse_pass(hls::stream<value_t> &values_in, hls::stream<StreamWord> &out, int H, int W) {
     constexpr int C = EbTables::kChannels;
     const int n = H * W * C;
@@ -194,35 +188,40 @@ static void reverse_pass(hls::stream<value_t> &values_in, hls::stream<StreamWord
     }
 
     // Flush the rANS encoder: the final state goes out as two words.
-    // High word first, as write_out reverses the order
     out.write({static_cast<uint32_t>(x >> 32), false});
     out.write({static_cast<uint32_t>(x), true});
 }
 
-static void write_out(hls::stream<StreamWord> &words_in, uint32_t *out, int &n_words) {
-    static uint32_t buf[MAX_STREAM_WORDS];
+constexpr int OUT_CHUNK = 256;
 
-    int pos = MAX_STREAM_WORDS;
+static void write_out(hls::stream<StreamWord> &words_in, uint32_t *out, int &n_words) {
+    uint32_t chunk[OUT_CHUNK];
+
+    int base = 0;
     bool last = false;
     while (!last) {
+#pragma HLS LOOP_TRIPCOUNT max=MAX_STREAM_WORDS/OUT_CHUNK+1
+        int len = 0;
+        while (!last && len < OUT_CHUNK) {
 #pragma HLS PIPELINE II=1
-#pragma HLS LOOP_TRIPCOUNT max=MAX_STREAM_WORDS
-        const StreamWord w = words_in.read();
-        buf[--pos] = w.data;
-        last = w.last;
+#pragma HLS LOOP_TRIPCOUNT max=OUT_CHUNK
+            const StreamWord w = words_in.read();
+            chunk[len++] = w.data;
+            last = w.last;
+        }
+
+        for (int j = 0; j < len; ++j) {
+#pragma HLS PIPELINE II=1
+#pragma HLS LOOP_TRIPCOUNT max=OUT_CHUNK
+            out[base + j] = chunk[j];
+        }
+        base += len;
     }
 
-    const int count = MAX_STREAM_WORDS - pos;
-    for (int i = 0; i < count; ++i) {
-#pragma HLS PIPELINE II=1
-#pragma HLS LOOP_TRIPCOUNT max=MAX_STREAM_WORDS
-        out[i] = buf[pos + i];
-    }
-
-    n_words = count;
+    n_words = base;
 }
 
-// Arguments are documented in entropy_encode_top.hpp
+
 void hls_entropy_encode(const int8_t *q, int H, int W, uint32_t *out, int &n_words) {
 #pragma HLS INTERFACE mode=m_axi port=q offset=slave bundle=gmem0 depth=MAX_N max_read_burst_length=256
 #pragma HLS INTERFACE mode=s_axilite port=q
