@@ -6,40 +6,9 @@
 #include "hls_math.h"
 #include "hls_stream.h"
 #include "hls_burst_maxi.h"
+#include "../tools/float_word.hpp"
 
 #define FLOAT float
-
-typedef ap_uint<128> word;
-
-
-union fu {
-    uint32_t u;
-    float f;
-};
-
-static void unpack_f32_128bit(word x, FLOAT w[4]) {
-#pragma HLS INLINE
-#pragma HLS ARRAY_PARTITION variable=w complete
-    for (int i=0; i<4; i++) {
-#pragma HLS UNROLL
-        fu t{};
-        t.u = static_cast<uint32_t>(x.range(32 * i + 31, 32 * i));
-        w[i] = t.f;
-    }
-}
-
-word pack_f32_128bit(const FLOAT w[4]) {
-#pragma HLS INLINE
-#pragma HLS ARRAY_PARTITION variable=w complete
-    ap_uint<128> x = 0;
-    for (int i=0; i<4; i++) {
-#pragma HLS UNROLL
-        fu t{};
-        t.f = w[i];
-        x.range(32 * i + 31, 32 * i) = t.u;
-    }
-    return x;
-}
 
 void load(const word* in, hls::stream<word>& stream, int n) {
     for (int i=0; i<n; i++) {

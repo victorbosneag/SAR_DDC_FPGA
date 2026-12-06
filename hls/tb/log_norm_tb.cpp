@@ -6,7 +6,6 @@
 #include <ap_int.h>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <iostream>
 #include <random>
 #include <string>
@@ -17,6 +16,7 @@
 #include "patch_transforms.hpp"
 #include "tile_source.hpp"
 #include "stream/patching.hpp"
+#include "../tools/float_word.hpp"
 #include "tools/PatchDiff.hpp"
 #define LIMIT 1
 static constexpr size_t AXI_DEPTH = 32768;
@@ -40,24 +40,17 @@ struct Diff {
 
 void hls_log_norm(const ap_uint<128>* in_patch, ap_uint<128>* out_patch, const int N);
 
-static std::vector<ap_uint<128>> pack_words(const std::vector<float>& v) {
-    std::vector<ap_uint<128>> words(v.size() / 4);
+static std::vector<word> pack_words(const std::vector<float>& v) {
+    std::vector<word> words(v.size() / 4);
     for (size_t i = 0; i < words.size(); ++i) {
-        for (int k = 0; k < 4; ++k) {
-            uint32_t u;
-            std::memcpy(&u, &v[4 * i + k], sizeof(u));
-            words[i].range(32 * k + 31, 32 * k) = u;
-        }
+        words[i] = pack_f32_128bit(&v[4 * i]);
     }
     return words;
 }
 
-static void unpack_words(const std::vector<ap_uint<128>>& words, std::vector<float>& v) {
+static void unpack_words(const std::vector<word>& words, std::vector<float>& v) {
     for (size_t i = 0; i < v.size() / 4; ++i) {
-        for (int k = 0; k < 4; ++k) {
-            const uint32_t u = static_cast<uint32_t>(words[i].range(32 * k + 31, 32 * k));
-            std::memcpy(&v[4 * i + k], &u, sizeof(u));
-        }
+        unpack_f32_128bit(words[i], &v[4 * i]);
     }
 }
 
@@ -88,7 +81,7 @@ int main() {
             std::vector<float> out_cpu(N);
             auto in_words = pack_words(patch);
             in_words.resize(AXI_DEPTH);
-            std::vector<ap_uint<128>> out_words(AXI_DEPTH);
+            std::vector<word> out_words(AXI_DEPTH);
             hls_log_norm(in_words.data(), out_words.data(), N);
             unpack_words(out_words, out_hls);
             ddc::normalize_patch(patch.data(), out_cpu.data(), P, P);

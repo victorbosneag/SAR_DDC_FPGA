@@ -13,7 +13,7 @@ constexpr uint32_t PRECISION = 16;
 constexpr uint32_t BYPASS_PRECISION = 4;
 constexpr uint32_t MAX_BYPASS_VAL = (1u << BYPASS_PRECISION) - 1u;
 constexpr int C = EbTables::kChannels;
-constexpr uint32_t SENTINEL = 0xDEADBEEFu;
+static_assert(C % 16 == 0, "q is packed 16 int8 per 128-bit word");
 
 struct DecSym {
     uint32_t start;
@@ -120,18 +120,24 @@ static bool decode_and_check(const std::string &name, const int8_t *q, int n,
 
 static bool run_case(const std::string &name, const int8_t *q, int H, int W) {
     static uint32_t out[MAX_WORDS];
+    static word wide_out[MAX_OUT_BEATS];
     int n_words = -1;
     const int n = H * W * C;
 
-    for (uint32_t &w: out) w = SENTINEL;
-    hls_entropy_encode(q, H, W, out, n_words);
+    static word wide_q[MAX_N / 16];
+    for (int i = 0; i < n / 16; ++i) wide_q[i] = pack_i8_128bit(q + 16 * i);
+
+    for (word &w: wide_out) w = 0;
+    hls_entropy_encode(wide_q, H, W, wide_out, n_words);
 
     if (n_words < 2 || n_words > MAX_WORDS) {
         std::printf("FAIL %-28s n_words=%d out of range\n", name.c_str(), n_words);
         return false;
     }
-    for (int i = n_words; i < MAX_WORDS; ++i) {
-        if (out[i] != SENTINEL) {
+    for (int i = 0; i < MAX_WORDS; ++i)
+        out[i] = static_cast<uint32_t>(wide_out[i / 4].range(32 * (i % 4) + 31, 32 * (i % 4)));
+    for (int i = (n_words + 3) / 4 * 4; i < MAX_WORDS; ++i) {
+        if (out[i] != 0) {
             std::printf("FAIL %-28s write past n_words at %d\n", name.c_str(), i);
             return false;
         }
