@@ -1,25 +1,21 @@
-# 2026-11-03T16:20:32.343516685
+# 2026-12-09T04:02:21.586404232
 import vitis
 
 client = vitis.create_client()
 client.set_workspace(path="hls")
 
-comp = client.get_component(name="log-norm")
+comp = client.get_component(name="entropy-encode")
 comp.run(operation="SYNTHESIS")
-
-comp.run(operation="SYNTHESIS")
-
-comp.run(operation="CO_SIMULATION")
-
-comp.run(operation="SYNTHESIS")
-
-comp.run(operation="CO_SIMULATION")
-
-comp.run(operation="SYNTHESIS")
-
-comp.run(operation="CO_SIMULATION")
 
 comp.run(operation="PACKAGE")
 
-vitis.dispose()
+comp.run(operation="SYNTHESIS")
+
+comp.run(operation="SYNTHESIS")
+
+comp.run(operation="PACKAGE")
+
+comp.run(operation="SYNTHESIS")
+
+comp.run(operation="PACKAGE")
 
