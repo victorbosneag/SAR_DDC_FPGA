@@ -82,12 +82,14 @@ target_include_directories(patch_diff PUBLIC src/tools)
 # hls_kernel — host-side DMABuffer for the HLS kernel. Gated like HAVE_DPU.
 # ---------------------------------------------------------------------------
 if(HAVE_HLS_KERNEL)
-    # Vitis-generated AXI driver for the log_norm IP, vendored under src/hls_kernel/vitis.
-    # `sync_vitis_driver` refreshes the copy from the HLS export; `check_vitis_driver`
-    # (run on every hls_kernel build) fails if the copy is stale.
+    # Vitis-generated AXI drivers of the HLS IPs, vendored under src/hls_kernel/vitis (log_norm) and
+    # src/hls_kernel/vitis_entropy (entropy_encode). `sync_vitis_driver*` refreshes a copy from the HLS
+    # export; `check_vitis_driver*` fails if the copy is stale (run on every hls_kernel build).
     enable_language(C)
     set(VITIS_DRIVER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VitisDriver.cmake")
     set(VITIS_DRIVER_ARGS
+        "-DIP_NAME=log_norm"
+        "-DSYNC_TARGET=sync_vitis_driver"
         "-DEXPORT_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../hls/log-norm/log-norm/hls/impl/ip/drivers"
         "-DVENDOR_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src/hls_kernel/vitis")
     add_custom_target(sync_vitis_driver
@@ -97,19 +99,33 @@ if(HAVE_HLS_KERNEL)
         COMMAND ${CMAKE_COMMAND} -DMODE=check ${VITIS_DRIVER_ARGS} -P ${VITIS_DRIVER_SCRIPT}
         COMMENT "Checking vendored Vitis driver against hls/ export")
 
+    set(VITIS_DRIVER_ENTROPY_ARGS
+        "-DIP_NAME=entropy_encode"
+        "-DSYNC_TARGET=sync_vitis_driver_entropy"
+        "-DEXPORT_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../hls/entropy-encode/entropy-encode/hls/impl/ip/drivers"
+        "-DVENDOR_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src/hls_kernel/vitis_entropy")
+    add_custom_target(sync_vitis_driver_entropy
+        COMMAND ${CMAKE_COMMAND} -DMODE=sync ${VITIS_DRIVER_ENTROPY_ARGS} -P ${VITIS_DRIVER_SCRIPT}
+        COMMENT "Syncing Vitis HLS entropy_encode driver from hls/ export")
+    add_custom_target(check_vitis_driver_entropy
+        COMMAND ${CMAKE_COMMAND} -DMODE=check ${VITIS_DRIVER_ENTROPY_ARGS} -P ${VITIS_DRIVER_SCRIPT}
+        COMMENT "Checking vendored Vitis entropy_encode driver against hls/ export")
+
     add_library(hls_kernel STATIC src/hls_kernel/DMABuffer.cpp
             src/hls_kernel/LogNormDriver.cpp
             src/hls_kernel/LogNormDriver.hpp
             src/hls_kernel/vitis/xhls_log_norm.c
             src/hls_kernel/vitis/xhls_log_norm_linux.c
+            src/hls_kernel/vitis_entropy/xhls_entropy_encode.c
+            src/hls_kernel/vitis_entropy/xhls_entropy_encode_linux.c
             src/hls_kernel/LogNorm.cpp
             src/hls_kernel/LogNorm.hpp
             src/hls_kernel/LogNormCore.cpp
             src/hls_kernel/LogNormCore.hpp)
-    target_include_directories(hls_kernel PUBLIC src/hls_kernel src/hls_kernel/vitis)
+    target_include_directories(hls_kernel PUBLIC src/hls_kernel src/hls_kernel/vitis src/hls_kernel/vitis_entropy)
     target_link_libraries(hls_kernel PUBLIC patch_diff)
     target_compile_definitions(hls_kernel PRIVATE _GNU_SOURCE)
-    add_dependencies(hls_kernel check_vitis_driver)
+    add_dependencies(hls_kernel check_vitis_driver check_vitis_driver_entropy)
 
     if(NOT NLOHMANN_JSON_INCLUDE_DIR)
         message(FATAL_ERROR "bench_lognorm needs nlohmann/json (not found)")
