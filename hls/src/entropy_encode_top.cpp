@@ -206,6 +206,7 @@ constexpr int WORDS_PER_BEAT = 4;
 
 static void write_out(hls::stream<StreamWord> &words_in, word *out, int &n_words) {
     word chunk[OUT_CHUNK];
+#pragma HLS BIND_STORAGE variable=chunk type=ram_1p impl=lutram
 
     int base = 0;
     int total = 0;
@@ -248,7 +249,7 @@ void hls_entropy_encode(const word *q, int H, int W, word *out, int &n_words) {
 #pragma HLS INTERFACE mode=s_axilite port=q
 #pragma HLS INTERFACE mode=s_axilite port=H
 #pragma HLS INTERFACE mode=s_axilite port=W
-#pragma HLS INTERFACE mode=m_axi port=out offset=slave bundle=gmem1 depth=MAX_OUT_BEATS max_write_burst_length=256
+#pragma HLS INTERFACE mode=m_axi port=out offset=slave bundle=gmem0 depth=MAX_OUT_BEATS max_write_burst_length=256
 #pragma HLS INTERFACE mode=s_axilite port=out
 #pragma HLS INTERFACE mode=s_axilite port=n_words
 #pragma HLS INTERFACE mode=s_axilite port=return
