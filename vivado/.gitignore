@@ -4,6 +4,7 @@
 *.hw/
 *.ip_user_files/
 *.runs/
+*.runs.bak/
 *.sim/
 *.tmp/
 .Xil/
@@ -18,6 +19,8 @@ vivado_*.str
 webtalk*
 usage_statistics_webtalk.*
 hs_err_pid*
+reports/
+results/
 
 # Build artifacts (keep only if you intentionally version a release)
 *.bit
