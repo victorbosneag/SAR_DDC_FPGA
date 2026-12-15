@@ -60,6 +60,12 @@ public:
     // Throws std::runtime_error on failure.
     void load_params(const std::filesystem::path& params_dir);
 
+    // Quantize latents: center each channel on its median, then round to the
+    // nearest integer (step size 1). `symbols` holds the integer values to be
+    // entropy-coded; `indexes` holds each symbol's channel, used to select that
+    // channel's probability table. Layout is HWC
+    void quantize(const float* z, int H, int W, int32_t* symbols, int32_t* indexes) const;
+
     // Compress one batch item of latent z.
     // z: flat float32 buffer (H*W*C), layout HWC.
     // H, W: spatial dimensions.

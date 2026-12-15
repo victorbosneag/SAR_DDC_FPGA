@@ -71,6 +71,32 @@ namespace ddc
     }
 
     // ---------------------------------------------------------------------------
+    // EntropyBottleneck::quantize
+    // Input z: float*, layout HWC (H*W*C elements); pointers to symbols
+    //      indexes arrays
+    // Applies quantization and writes symbols and indexes to their respective
+    //      arrays
+    // ---------------------------------------------------------------------------
+    void EntropyBottleneck::quantize(const float *z, int H, int W, int32_t* symbols, int32_t* indexes) const {
+
+        const int C = channels_;
+        for (int h = 0; h < H; ++h)
+        {
+            for (int w = 0; w < W; ++w)
+            {
+                for (int c = 0; c < C; ++c)
+                {
+                    const int idx = (h * W + w) * C + c;
+                    // round_half_to_even: portable banker's rounding, FPU-mode independent.
+                    // Matches numpy.round() / torch.round() regardless of VART rounding mode.
+                    symbols[idx] = round_half_to_even(z[idx] - medians_[c]);
+                    indexes[idx] = c;
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------
     // EntropyBottleneck::compress
     // Input z: float*, layout HWC (H*W*C elements).
     // Returns bitstring for one patch.
@@ -91,20 +117,7 @@ namespace ddc
         std::vector<int32_t> indexes(n);
         {
             DDC_RPROF(::ddc::rprof::CTX_EB, ::ddc::rprof::ST_SYM);
-            for (int h = 0; h < H; ++h)
-            {
-                for (int w = 0; w < W; ++w)
-                {
-                    for (int c = 0; c < C; ++c)
-                    {
-                        const int idx = (h * W + w) * C + c;
-                        // round_half_to_even: portable banker's rounding, FPU-mode independent.
-                        // Matches numpy.round() / torch.round() regardless of VART rounding mode.
-                        symbols[idx] = round_half_to_even(z[idx] - medians_[c]);
-                        indexes[idx] = c;
-                    }
-                }
-            }
+            quantize(z, H, W, symbols.data(), indexes.data());
         }
 
         RansEncoderCxx enc;
