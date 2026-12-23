@@ -38,7 +38,7 @@ Userspace and device tree must agree on these names (`inference_cpp/src/hls_kern
 
 | Name | Meaning |
 | --- | --- |
-| `lognorm@a0000000` | UIO device (kernel AXI-Lite registers, base `0xA0000000`, 64 KiB) |
+| `lognorm` | UIO device (`linux,uio-name`; AXI-Lite registers, 64 KiB, address taken from the SDT at build time, see `07_yocto_config.md`) |
 | `log_norm_in` | u-dma-buf device, input buffer |
 | `log_norm_out` | u-dma-buf device, output buffer |
 
