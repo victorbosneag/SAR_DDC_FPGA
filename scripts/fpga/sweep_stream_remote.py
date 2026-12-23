@@ -30,9 +30,9 @@ from scripts.fpga.run_stream_remote import run_stream_remote, ssh  # noqa: E402
 
 # models = ["ResFP-relu_s0_L1000_pt_opt", "FP-relu_s0_L1000_pt_opt"]
 models = ["FP-relu_s0_L1000_pt_noargmax"]
-thread_count = [12]
-norm_method = ["neon", "hw-norm"]  # stream_pipeline flags: no flag / --neon / --hw-norm
-entropy_method = ["hw-entropy"]  # stream_pipeline flags: no flag / --hw-entropy (FP/ResFP only)
+thread_count = [1, 2, 3, 4, 6, 8, 9, 10, 11, 12]
+norm_method = ["linear", "neon", "hw-norm"]  # stream_pipeline flags: no flag / --neon / --hw-norm
+entropy_method = ["cpu", "hw-entropy"]  # stream_pipeline flags: no flag / --hw-entropy (FP/ResFP only)
 
 BASE_FLAGS = "--p0 --fanout --windowed --prefetch --entropy --overlap 2"
 RUN_LABEL = "run"  # file prefix inside every run folder
