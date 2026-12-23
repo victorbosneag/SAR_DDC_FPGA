@@ -5,8 +5,10 @@
 #include "../tools/float_word.hpp"
 
 constexpr int MAX_N = 65536;
-constexpr int MAX_SYMS_PER_VALUE = 10;
-constexpr int MAX_WORDS = MAX_N * MAX_SYMS_PER_VALUE + 2;
+// Worst-case output per value: one table symbol (<= 16 bits) + count + 2 nibbles (3 x 4 bits;
+// VALUE_BITS = 6 caps raw at 2 nibbles). + 4 words: the 2-word final state plus rounding.
+constexpr int MAX_BITS_PER_VALUE = 16 + 3 * 4;
+constexpr int MAX_WORDS = MAX_N * MAX_BITS_PER_VALUE / 32 + 4;
 // 128-bit words needed for MAX_WORDS 32-bit words
 constexpr int MAX_OUT_BEATS = (MAX_WORDS + 3) / 4;
 

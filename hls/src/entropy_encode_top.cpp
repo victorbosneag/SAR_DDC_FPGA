@@ -38,6 +38,7 @@ typedef ap_int<VALUE_BITS> value_t;
 
 // Worst case: a symbol and 3 bypass entries per value, plus rounding and the final state
 constexpr int MAX_STREAM_WORDS = MAX_N * (PRECISION + 3 * BYPASS_PRECISION) / 32 + 4;
+static_assert(MAX_STREAM_WORDS == MAX_WORDS, "kernel stream bound and interface bound (MAX_WORDS) must agree");
 
 struct StreamWord {
     uint32_t data;
