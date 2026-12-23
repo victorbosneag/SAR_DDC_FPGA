@@ -27,3 +27,8 @@ Colour legend for the thread-sweep figures produced by
 - Colour encodes the norm backend. Linestyle and marker encode the model
   (`-` / `o`, `--` / `s`, `:` / `^`, `-.` / `D`), in the order models appear in the CSV.
 - The reference backend in PSNR-gap plots defaults to `neon` (`--reference`).
+- `sweep_speedup` is a heatmap with its own diverging map: red below 1.0x, neutral grey at 1.0x,
+  blue above, relative to the `--reference` norm with the `cpu` entropy coder at the same thread count.
+- `sweep_bottleneck`: bars keep the norm-backend colour (no hatch; the x labels name the entropy
+  coder). Stage markers are black, shape = stage (LogNorm triangle, g_a diamond, Entropy square,
+  h_a pentagon, h_s hexagon); the binding (lowest) stage is filled, the others hollow.

@@ -1,10 +1,15 @@
 """python sweep_stream_remote.py
 
-sweep stream_pipeline over model x threads x normalization on the board.
+sweep stream_pipeline over model x threads x normalization x entropy coder on the board.
 
 Each combination runs ``run_stream_remote`` into its own run folder under one main results folder:
 
 Re-aggregate an existing sweep without touching the board: ``--aggregate-only <main_dir>``.
+
+On the board, every run writes its .ddc / recon / encode JSON to BOARD_OUT on /tmp (a RAM tmpfs), so the
+SD card's write speed does not enter t_write / t_total. Each run overwrites the previous one (same
+RUN_LABEL, ~300 MB for the 1k tile); the folder is removed when the sweep ends. Before every encode the
+input tile is read to /dev/null (warm_tile), so it comes from the page cache and SD read speed is not timed.
 """
 
 import argparse
@@ -14,55 +19,73 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from itertools import product
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 import pandas as pd
 import rootutils
 
 root = rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
 
-from scripts.fpga.run_stream_remote import run_stream_remote  # noqa: E402
+from scripts.fpga.run_stream_remote import run_stream_remote, ssh  # noqa: E402
 
-models = ["ResFP-relu_s0_L1000_pt_opt", "FP-relu_s0_L1000_pt_opt"]
-thread_count = [1, 3, 6, 8, 10, 12]
-norm_method = ["linear", "neon", "hw-norm"]  # stream_pipeline flags: no flag / --neon / --hw-norm
+# models = ["ResFP-relu_s0_L1000_pt_opt", "FP-relu_s0_L1000_pt_opt"]
+models = ["FP-relu_s0_L1000_pt_noargmax"]
+thread_count = [10, 12]
+norm_method = ["neon", "hw-norm"]  # stream_pipeline flags: no flag / --neon / --hw-norm
+entropy_method = ["cpu", "hw-entropy"]  # stream_pipeline flags: no flag / --hw-entropy (FP/ResFP only)
 
 BASE_FLAGS = "--p0 --fanout --windowed --prefetch --entropy --overlap 2"
 RUN_LABEL = "run"  # file prefix inside every run folder
 RESULTS_ROOT = root / "results/stream_sweep"
+BOARD_OUT = "/tmp/stream_sweep"  # board-side output dir: tmpfs (RAM), so SD write speed is not timed
 
 
-def build_flags(thread_cnt: int, norm: str, power: bool) -> str:
+def build_flags(thread_cnt: int, norm: str, entropy: str, power: bool) -> str:
     return (BASE_FLAGS + f" --threads {thread_cnt}" +
             (f" --{norm}" if not norm == "linear" else "") +
+            (f" --{entropy}" if not entropy == "cpu" else "") +
             (" --power" if power else ""))
 
 
-def run_name(model: str, threads: int, norm: str) -> str:
-    return f"{model}_t{threads}_{norm}"
+def run_name(model: str, threads: int, norm: str, entropy: str) -> str:
+    return f"{model}_t{threads}_{norm}_{entropy}"
 
 def model_path(model_name: str) -> str:
     return f"models/{model_name}"
 
 
-def run_sweep(main_dir: Path, host: str, power: bool) -> None:
-    """Run every (model, threads, norm) combination; one run folder each under ``main_dir``."""
-    combos = list(product(models, thread_count, norm_method))
+def run_sweep(main_dir: Path, host: str, power: bool, ssh_config: Optional[str]) -> None:
+    """Run every (model, threads, norm, entropy) combination; one run folder each under ``main_dir``."""
+    combos = list(product(models, thread_count, norm_method, entropy_method))
 
     pending: List[Future] = []
+    try:
+        _run_combos(combos, main_dir, host, power, pending, ssh_config)
+    finally:
+        # Free the board RAM held by the last run's files (the tmpfs is not cleared until reboot)
+        ssh(host, f"rm -rf {BOARD_OUT}", ssh_config)
+
+
+def _run_combos(combos, main_dir: Path, host: str, power: bool, pending: List[Future],
+                ssh_config: Optional[str]) -> None:
     with ThreadPoolExecutor(max_workers=1) as pool:
-        for i, (model, threads, norm) in enumerate(combos, 1):
-            name = run_name(model, threads, norm)
+        for i, (model, threads, norm, entropy) in enumerate(combos, 1):
+            name = run_name(model, threads, norm, entropy)
             run_dir = main_dir / name
             run_dir.mkdir(parents=True, exist_ok=False)
             print(f"\n===== [{i}/{len(combos)}] {name} =====", flush=True)
             (run_dir / "run_meta.json").write_text(
-                json.dumps({"model": model, "threads": threads, "norm": norm, "power_profile": power}, indent=2)
+                json.dumps({"model": model, "threads": threads, "norm": norm, "entropy": entropy,
+                            "power_profile": power}, indent=2)
             )
-            pending.append(run_stream_remote(
-                RUN_LABEL, enc_flags=build_flags(threads, norm, power), host=host, model=model_path(model),
-                out_dir=run_dir, executor=pool,
-            ))
+            fut = run_stream_remote(
+                RUN_LABEL, enc_flags=build_flags(threads, norm, entropy, power), host=host, model=model_path(model),
+                board_out=BOARD_OUT, warm_tile=True, out_dir=run_dir, executor=pool, ssh_config=ssh_config,
+            )
+            # run_stream_remote returns Union[dict, Future[dict]]; with an executor it is always a Future.
+            if not isinstance(fut, Future):
+                raise TypeError(f"run_stream_remote with an executor returned {type(fut).__name__}, expected Future")
+            pending.append(fut)
             for f in pending:  # fail fast: surface a scoring error before burning more board time
                 if f.done():
                     f.result()
@@ -127,7 +150,7 @@ def collect(main_dir: Path) -> pd.DataFrame:
         rows.append(row)
     if not rows:
         raise FileNotFoundError(f"no run folders under {main_dir}")
-    return pd.DataFrame(rows).sort_values(["model", "norm", "threads"]).reset_index(drop=True)
+    return pd.DataFrame(rows).sort_values(["model", "norm", "entropy", "threads"]).reset_index(drop=True)
 
 
 def main() -> None:
@@ -135,6 +158,7 @@ def main() -> None:
     ap.add_argument("--host", default="caps-fpga", help="ssh host alias")
     ap.add_argument("--aggregate-only", type=Path, help="skip the sweep; rebuild sweep.csv for this main dir")
     ap.add_argument("--no-power-profile", action="store_true", help="disable power profiling for more accurate timing results")
+    ap.add_argument("--ssh-config", default=None, help="ssh config file for this sweep, passed to ssh and scp as -F (default: your own ~/.ssh/config)")
     a = ap.parse_args()
 
     if a.aggregate_only:
@@ -144,13 +168,13 @@ def main() -> None:
     else:
         main_dir = RESULTS_ROOT / datetime.now().strftime("%Y%m%d_%H%M%S")
         main_dir.mkdir(parents=True)
-        run_sweep(main_dir, a.host, power=not a.no_power_profile)
+        run_sweep(main_dir, a.host, power=not a.no_power_profile, ssh_config=a.ssh_config)
 
     df = collect(main_dir)
     df.to_csv(main_dir / "sweep.csv", index=False)
     print(f"\n[sweep] {len(df)} runs -> {main_dir / 'sweep.csv'}")
     tput_cols = sorted(c for c in df.columns if c.startswith("tput_"))
-    print(df[["model", "threads", "norm", "psnr", "ssim", "bpp", "t_total_ms", "avg_power_w", "energy_j"] + tput_cols].to_string())
+    print(df[["model", "threads", "norm", "entropy", "psnr", "ssim", "bpp", "t_total_ms", "avg_power_w", "energy_j"] + tput_cols].to_string())
 
 
 if __name__ == "__main__":
