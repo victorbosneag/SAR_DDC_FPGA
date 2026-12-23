@@ -8,7 +8,7 @@ Re-aggregate an existing sweep without touching the board: ``--aggregate-only <m
 
 On the board, every run writes its .ddc / recon / encode JSON to BOARD_OUT on /tmp (a RAM tmpfs), so the
 SD card's write speed does not enter t_write / t_total. Each run overwrites the previous one (same
-RUN_LABEL, ~300 MB for the 1k tile); the folder is removed when the sweep ends. Before every encode the
+RUN_LABEL, sized for the 1k tile); the folder is removed when the sweep ends. Before every encode the
 input tile is read to /dev/null (warm_tile), so it comes from the page cache and SD read speed is not timed.
 """
 
@@ -30,13 +30,14 @@ from scripts.fpga.run_stream_remote import run_stream_remote, ssh  # noqa: E402
 
 # models = ["ResFP-relu_s0_L1000_pt_opt", "FP-relu_s0_L1000_pt_opt"]
 models = ["FP-relu_s0_L1000_pt_noargmax"]
-thread_count = [10, 12]
+thread_count = [12]
 norm_method = ["neon", "hw-norm"]  # stream_pipeline flags: no flag / --neon / --hw-norm
-entropy_method = ["cpu", "hw-entropy"]  # stream_pipeline flags: no flag / --hw-entropy (FP/ResFP only)
+entropy_method = ["hw-entropy"]  # stream_pipeline flags: no flag / --hw-entropy (FP/ResFP only)
 
 BASE_FLAGS = "--p0 --fanout --windowed --prefetch --entropy --overlap 2"
 RUN_LABEL = "run"  # file prefix inside every run folder
 RESULTS_ROOT = root / "results/stream_sweep"
+BOARD_TILE = "data/full_scene_i16.npy"  # board-relative full-scene input (host scoring reference is the same file)
 BOARD_OUT = "/tmp/stream_sweep"  # board-side output dir: tmpfs (RAM), so SD write speed is not timed
 
 
@@ -80,7 +81,7 @@ def _run_combos(combos, main_dir: Path, host: str, power: bool, pending: List[Fu
             )
             fut = run_stream_remote(
                 RUN_LABEL, enc_flags=build_flags(threads, norm, entropy, power), host=host, model=model_path(model),
-                board_out=BOARD_OUT, warm_tile=True, out_dir=run_dir, executor=pool, ssh_config=ssh_config,
+                board_out=BOARD_OUT, board_tile=BOARD_TILE, warm_tile=True, out_dir=run_dir, executor=pool, ssh_config=ssh_config,
             )
             # run_stream_remote returns Union[dict, Future[dict]]; with an executor it is always a Future.
             if not isinstance(fut, Future):
