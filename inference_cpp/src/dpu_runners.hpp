@@ -47,6 +47,7 @@ public:
     // input:  float array, layout NHWC, size = product(input_shape_).
     // output: caller-allocated float array, size = product(output_shape_).
     void run(const float* input, float* output) const;
+    void run(const float* input, int8_t* output) const;
 
     // Shape accessors (NHWC)
     const std::vector<int>& input_shape()  const { return input_shape_; }

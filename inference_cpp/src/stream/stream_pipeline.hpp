@@ -49,6 +49,7 @@ struct StreamOptions {
     bool prefetch = false;           // double-buffer: read row-block N+1 while compressing N (windowed)
     NormalizationMethod normalization_method = NormalizationMethod::Linear; // normalize / denorm method (default Linear)
     bool entropy = false;            // rANS flattened-CDF + reciprocal coder (4ddbcc8); off = pre-opt CDF-lookup + divide baseline
+    EntropyMethod entropy_method = EntropyMethod::CPU; // FP/ResFP y-stream encoder: CPU rANS, or the EntropyEncode HLS kernel (--hw-entropy)
     bool power = false;              // sample INA226/PMBus board power across the compress phase
     std::filesystem::path trace_out; // if set (--trace, --fanout only): dump per-lane stage timeline CSV
     bool verbose = false;

@@ -15,6 +15,7 @@
 // DPU runner safety under concurrency is addressed in the P0/P2 milestone.
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -24,6 +25,7 @@
 #include <vector>
 
 #include "DMABuffer.hpp"
+#include "EntropyEncode.hpp"
 #include "entropy_models.hpp"
 
 #ifdef HAVE_DPU
@@ -35,6 +37,7 @@ namespace hls_kernel { class LogNorm; }
 namespace ddc {
 
     enum class NormalizationMethod {Linear, NEON, Hardware};
+    enum class EntropyMethod {CPU, Hardware};
 
 // ---------------------------------------------------------------------------
 // PatchState — all intermediate buffers for one 256×256 patch
@@ -42,7 +45,7 @@ namespace ddc {
 struct PatchState {
     // Patch spatial dimensions (set by BenchPipeline::make_patch_state)
     int H = 0, W = 0;
-    int slot = 0; // LogNorm DMA slot (for Hardware path)
+    int slot = 0; // LogNorm and EntropyEncode DMA slot (for Hardware path)
 
     // noisy_hwc / norm_hwc are pmr so the Hardware path can place them in the LogNorm DMA slot;
     // with the default resource they behave like std::vector<float>.
@@ -61,6 +64,8 @@ struct PatchState {
     std::vector<float> imag_ch;          // [H*W]
     std::vector<float> y_real;           // [ga_out_numel]
     std::vector<float> y_imag;           // [ga_out_numel]
+    std::vector<int8_t> y_real_quant;    // [ga_out_numel] raw DPU int8 g_a(real) output (Hardware entropy path)
+    std::vector<int8_t> y_imag_quant;    // [ga_out_numel] raw DPU int8 g_a(imag) output (Hardware entropy path)
     int yh = 0, yw = 0, yc = 0;         // g_a output spatial dims and channels
     std::vector<float> y;                // [yh*yw*yc*2] interleaved NHWC
     std::vector<float> y_abs;            // |y|  (for h_a input in SHyp path)
@@ -149,6 +154,9 @@ public:
     void set_normalization_method(NormalizationMethod method, hls_kernel::LogNorm* hw = nullptr);
     [[nodiscard]] NormalizationMethod get_normalization_method() const { return normalization_method_; }
 
+    void set_entropy_method(EntropyMethod method, hls_kernel::EntropyEncode* hw = nullptr);
+    [[nodiscard]] EntropyMethod get_entropy_method() const { return entropy_method_; }
+
     // Toggle the rANS entropy-coder optimization (4ddbcc8: flattened CDF + reciprocal,
     // divide-free flush) used by stage_eb_compress / stage_gc_compress. Default ON, so
     // callers that never touch this (benchmark_hardware, dump_latents) keep today's
@@ -235,7 +243,9 @@ private:
     bool has_gc_  = false;
     bool has_s1_  = false;
     NormalizationMethod normalization_method_ = NormalizationMethod::Linear;
+    EntropyMethod entropy_method_ = EntropyMethod::CPU;
     std::function<void(int, int, int)> hw_normalize_;
+    hls_kernel::EntropyEncode *hw_entropy_;
     bool use_entropy_opt_ = true;
 };
 

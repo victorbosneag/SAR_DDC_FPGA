@@ -28,6 +28,7 @@
 #include "patching.hpp"
 #include "utils.hpp"
 #include "hls_kernel/LogNorm.hpp"
+#include "hls_kernel/EntropyEncode.hpp"
 
 namespace ddc {
 namespace {
@@ -292,6 +293,18 @@ void StreamResult::to_json(const std::filesystem::path& path) const {
 }
 
 
+// --hw-entropy: one EntropyEncode kernel, slots sized for the 16x16 latent; nullptr for the CPU coder.
+// The kernel implements only the FP/ResFP EntropyBottleneck (main y stream), so a hyperprior model
+// is refused instead of silently falling back to the CPU coder.
+static std::unique_ptr<hls_kernel::EntropyEncode> make_hw_entropy(const StreamOptions& opt, bool hyper) {
+    if (opt.entropy_method != EntropyMethod::Hardware)
+        return nullptr;
+    if (hyper)
+        throw std::runtime_error("--hw-entropy supports FP/ResFP only (the kernel codes the EntropyBottleneck y stream)");
+    return std::make_unique<hls_kernel::EntropyEncode>(hls_kernel::ENTROPY_UIO_NAME, hls_kernel::ENTROPY_IN_BUF_NAME,
+                                                       hls_kernel::ENTROPY_OUT_BUF_NAME, H_LATENT, W_LATENT);
+}
+
 StreamResult stream_compress_tile(const StreamOptions& opt) {
     const auto t0 = clk::now();
 
@@ -306,7 +319,9 @@ StreamResult stream_compress_tile(const StreamOptions& opt) {
 
     BenchPipeline pipe(opt.xmodel, opt.params);  // loads xmodel + entropy tables
     const bool hyper = pipe.uses_hyper();
+    const auto hw_entropy = make_hw_entropy(opt, hyper);
     pipe.set_normalization_method(opt.normalization_method, hw.get());
+    pipe.set_entropy_method(opt.entropy_method, hw_entropy.get());
     pipe.set_entropy_opt(opt.entropy);
     if (opt.s1) pipe.init_s1();  // channel-parallel g_a(real)‖g_a(imag)
 
@@ -473,11 +488,13 @@ StreamResult stream_compress_tile_p0(const StreamOptions& opt) {
         pipes.push_back(std::make_unique<BenchPipeline>(opt.xmodel, opt.params));
         if (opt.s1) pipes[0]->init_s1();
     }
+    const bool hyper = pipes[0]->uses_hyper();
+    const auto hw_entropy = make_hw_entropy(opt, hyper);  // one kernel shared by all workers (run() serializes)
     for (auto& p : pipes) {
         p->set_normalization_method(opt.normalization_method, hw.get());
+        p->set_entropy_method(opt.entropy_method, hw_entropy.get());
         p->set_entropy_opt(opt.entropy);
     }
-    const bool hyper = pipes[0]->uses_hyper();
 
     StreamResult res;
     const int P = 256;
@@ -503,6 +520,9 @@ StreamResult stream_compress_tile_p0(const StreamOptions& opt) {
     if (hw && K > hls_kernel::SLOT_CNT_MAX)
         throw std::runtime_error("--hw-norm gives each worker its own DMA slot: --threads must be <= " +
                                  std::to_string(hls_kernel::SLOT_CNT_MAX));
+    if (hw_entropy && K > hw_entropy->slot_count())
+        throw std::runtime_error("--hw-entropy gives each worker its own DMA slot: --threads must be <= " +
+                                 std::to_string(hw_entropy->slot_count()));
     for (int k = 0; k < K; ++k)  // worker k -> DMA slot k
         states.push_back(pipes[opt.fanout ? static_cast<size_t>(k) : 0]->make_patch_state(P, P, hw.get(), k));
     std::vector<LanePerf> lane_perf(static_cast<size_t>(K));

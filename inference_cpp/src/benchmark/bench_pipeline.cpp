@@ -55,6 +55,24 @@ static void interleave_and_abs(PatchState& s)
         s.y_abs[i] = std::abs(s.y[i]);
 }
 
+static void interleave_quant(const PatchState &s, int8_t *dst, size_t dst_bytes) {
+    const size_t yc = static_cast<size_t>(s.yc);
+    const size_t pixels = static_cast<size_t>(s.yh) * static_cast<size_t>(s.yw);
+    const size_t needed = pixels * yc * 2;
+    if (dst_bytes < needed)
+        throw std::runtime_error("interleave_quant: dst holds " + std::to_string(dst_bytes) +
+                                 " bytes, need " + std::to_string(needed));
+    if (s.y_real_quant.size() < pixels * yc || s.y_imag_quant.size() < pixels * yc)
+        throw std::runtime_error("interleave_quant: y_real_quant/y_imag_quant smaller than yh*yw*yc");
+
+    const int8_t *re = s.y_real_quant.data();
+    const int8_t *im = s.y_imag_quant.data();
+    for (size_t p = 0; p < pixels; ++p) {
+        std::memcpy(dst + p * 2 * yc, re + p * yc, yc);
+        std::memcpy(dst + p * 2 * yc + yc, im + p * yc, yc);
+    }
+}
+
 static void deinterleave_yhat(PatchState& s)
 {
     for (int hw = 0; hw < s.yh * s.yw; ++hw) {
@@ -154,6 +172,8 @@ PatchState BenchPipeline::make_patch_state(int H, int W, hls_kernel::LogNorm* hw
 
     s.y_real.resize(static_cast<size_t>(ga_out));
     s.y_imag.resize(static_cast<size_t>(ga_out));
+    s.y_real_quant.resize(static_cast<size_t>(ga_out));
+    s.y_imag_quant.resize(static_cast<size_t>(ga_out));
     s.y    .resize(static_cast<size_t>(y_len * 2));
     s.y_abs.resize(static_cast<size_t>(y_len * 2));
 
@@ -191,6 +211,8 @@ PatchState BenchPipeline::make_patch_state(int H, int W, hls_kernel::LogNorm* hw
     int y_len = H_LATENT * W_LATENT * C_MAIN;
     s.y_real.resize(static_cast<size_t>(y_len));
     s.y_imag.resize(static_cast<size_t>(y_len));
+    s.y_real_quant.resize(static_cast<size_t>(y_len));
+    s.y_imag_quant.resize(static_cast<size_t>(y_len));
     s.y    .resize(static_cast<size_t>(y_len * 2));
     s.y_abs.resize(static_cast<size_t>(y_len * 2));
     if (has_gc_) {
@@ -254,8 +276,9 @@ void BenchPipeline::init_s1()
 }
 
 // ---------------------------------------------------------------------------
-// Stage 0 — Normalise (CPU / PL)
+// Initialization
 // ---------------------------------------------------------------------------
+
 void BenchPipeline::set_normalization_method(NormalizationMethod method, hls_kernel::LogNorm* hw)
 {
     if (method == NormalizationMethod::Hardware) {
@@ -267,6 +290,21 @@ void BenchPipeline::set_normalization_method(NormalizationMethod method, hls_ker
     }
     normalization_method_ = method;
 }
+
+void BenchPipeline::set_entropy_method(EntropyMethod method, hls_kernel::EntropyEncode *hw) {
+    if (method == EntropyMethod::Hardware) {
+        if (hw == nullptr)
+            throw std::runtime_error("Hardware normalization requires an EntropyEncode instance!");
+        hw_entropy_ = hw;
+    } else {
+        hw_entropy_ = nullptr;
+    }
+    entropy_method_ = method;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 0 — Normalise (CPU / PL)
+// ---------------------------------------------------------------------------
 
 void BenchPipeline::stage_normalize(PatchState& s)
 {
@@ -303,13 +341,23 @@ void BenchPipeline::stage_ga(PatchState& s, const SubStageSink* sink)
     timed("g_a_cpu", [&] { channel_split(s); });
 #ifdef HAVE_DPU
     const auto& ga = dpu("g_a");
-    timed("g_a", [&] { ga.run(s.real_ch.data(), s.y_real.data()); });
-    timed("g_a", [&] { ga.run(s.imag_ch.data(), s.y_imag.data()); });
+    switch (entropy_method_) {
+        case EntropyMethod::CPU:
+            timed("g_a", [&] { ga.run(s.real_ch.data(), s.y_real.data()); });
+            timed("g_a", [&] { ga.run(s.imag_ch.data(), s.y_imag.data()); });
+            break;
+        case EntropyMethod::Hardware:
+            timed("g_a", [&] { ga.run(s.real_ch.data(), s.y_real_quant.data()); });
+            timed("g_a", [&] { ga.run(s.imag_ch.data(), s.y_imag_quant.data()); });
+            break;
+    }
+
 #else
     (void)timed;
     throw std::runtime_error("stage_ga: compiled without HAVE_DPU");
 #endif
-    timed("g_a_cpu", [&] { interleave_and_abs(s); });
+    if(entropy_method_ == EntropyMethod::CPU)
+        timed("g_a_cpu", [&] { interleave_and_abs(s); });
 }
 
 // ---------------------------------------------------------------------------
@@ -357,7 +405,19 @@ void BenchPipeline::stage_eb_compress(PatchState& s)
         s.z_bits  = eb_.compress(s.z.data(), s.zh, s.zw, use_entropy_opt_);
         s.z_bytes = static_cast<int>(s.z_bits.size());
     } else {
-        s.y_bits    = eb_.compress(s.y.data(), s.yh, s.yw, use_entropy_opt_);
+        switch (entropy_method_) {
+            case EntropyMethod::CPU:
+                s.y_bits = eb_.compress(s.y.data(), s.yh, s.yw, use_entropy_opt_);
+                break;
+            case EntropyMethod::Hardware: {
+                auto* q = static_cast<int8_t*>(hw_entropy_->in_slot(s.slot));
+                interleave_quant(s, q, hw_entropy_->in_slot_bytes());
+                const uint32_t n_words = hw_entropy_->run(s.yh, s.yw, s.slot);
+                s.y_bits.resize(static_cast<size_t>(n_words) * sizeof(uint32_t));
+                hw_entropy_->read_stream(s.slot, n_words, reinterpret_cast<uint32_t *>(s.y_bits.data()));
+                break;
+            }
+        }
         s.y_bytes   = static_cast<int>(s.y_bits.size());
         s.num_bytes = s.y_bytes;
     }

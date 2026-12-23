@@ -15,7 +15,7 @@ static const char* USAGE =
     "usage: stream_pipeline --xmodel <m.xmodel> --params <entropy_params> --tile <tile.npy> "
     "--out <out.ddc>\n"
     "                       [--manifest <manifest.json>] [--tile-id <name>] [--max-rows N]\n"
-    "                       [--overlap N] [--windowed] [--s1] [--p0] [--fanout] [--lane-major] [--threads N] [--prefetch] [--neon] [--entropy]\n"
+    "                       [--overlap N] [--windowed] [--s1] [--p0] [--fanout] [--lane-major] [--threads N] [--prefetch] [--neon] [--hw-norm] [--entropy] [--hw-entropy]\n"
     "                       [--power] [--trace <file.csv>] [--json <report.json>] [--verbose]\n"
     "                       |   --neon-check  (NEON err)";
 
@@ -47,6 +47,7 @@ int main(int argc, char** argv) {
             else if (a == "--neon") o.normalization_method = ddc::NormalizationMethod::NEON;
             else if (a == "--hw-norm") o.normalization_method = ddc::NormalizationMethod::Hardware; // TODO add exclusive hw / neon (hw should not silently win)
             else if (a == "--entropy") o.entropy = true;
+            else if (a == "--hw-entropy") o.entropy_method = ddc::EntropyMethod::Hardware;
             else if (a == "--power") o.power = true;
             else if (a == "--trace") o.trace_out = next();
             else if (a == "--json") { o.json = true; o.json_report_file = next(); }
@@ -80,6 +81,10 @@ int main(int argc, char** argv) {
             throw std::runtime_error("--trace records the per-lane fan-out timeline (add --fanout)");
         if (o.lane_major && !o.fanout)
             throw std::runtime_error("--lane-major is a --fanout allocation baseline (add --fanout)");
+        if (o.entropy_method == ddc::EntropyMethod::Hardware && decoding)
+            throw std::runtime_error("--hw-entropy is an encoder (compress only); decode always uses the CPU rANS");
+        if (o.entropy_method == ddc::EntropyMethod::Hardware && o.s1)
+            throw std::runtime_error("--hw-entropy excludes --s1 (stage_ga_s1 does not produce the int8 g_a outputs)");
         if (o.json && o.json_report_file.empty())
             throw std::runtime_error("--json needs a report file path");
 

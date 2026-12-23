@@ -110,7 +110,7 @@ namespace ddc
     // ---------------------------------------------------------------------------
     // DPUSubgraphRunner::run
     // ---------------------------------------------------------------------------
-    void DPUSubgraphRunner::run(const float *input, float *output) const
+    void DPUSubgraphRunner::run(const float *input, int8_t *output) const
     {
         const int in_n = input_numel();
         const int out_n = output_numel();
@@ -120,7 +120,6 @@ namespace ddc
         quantize_float_to_int8(input, in_buf.data(), in_n, input_scale_);
 
         // Allocate output int8 buffer
-        std::vector<int8_t> out_buf(out_n);
 
         // Wrap raw buffers in CpuFlatTensorBuffer
         // VART CpuFlatTensorBuffer takes (data_ptr, tensor*)
@@ -133,7 +132,7 @@ namespace ddc
         // CpuFlatTensorBuffer is in <vart/experimental/runner_helper.hpp>
         // Constructor: (void* data, const xir::Tensor*)
         vart::CpuFlatTensorBuffer in_tb(static_cast<void *>(in_buf.data()), in_tensors[0]);
-        vart::CpuFlatTensorBuffer out_tb(static_cast<void *>(out_buf.data()), out_tensors[0]);
+        vart::CpuFlatTensorBuffer out_tb(static_cast<void *>(output), out_tensors[0]);
 
         in_tb_ptrs.push_back(&in_tb);
         out_tb_ptrs.push_back(&out_tb);
@@ -146,9 +145,17 @@ namespace ddc
             throw std::runtime_error("DPUSubgraphRunner[" + name_ + "]: execute_async returned status " + std::to_string(status));
         }
 
+    }
+
+    void DPUSubgraphRunner::run(const float *input, float *output) const {
+        const int out_n = output_numel();
+        std::vector<int8_t> out_buf(out_n);
+        run(input, out_buf.data());
+
         // Dequantize int8 -> float
         dequantize_int8_to_float(out_buf.data(), output, out_n, output_scale_);
     }
+
 
     // ---------------------------------------------------------------------------
     // XModelLoader::load
