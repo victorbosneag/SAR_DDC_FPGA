@@ -121,7 +121,13 @@ if(HAVE_HLS_KERNEL)
             src/hls_kernel/LogNorm.cpp
             src/hls_kernel/LogNorm.hpp
             src/hls_kernel/LogNormCore.cpp
-            src/hls_kernel/LogNormCore.hpp)
+            src/hls_kernel/LogNormCore.hpp
+            src/hls_kernel/EntropyEncode.cpp
+            src/hls_kernel/EntropyEncode.hpp
+            src/hls_kernel/EntropyEncodeCore.cpp
+            src/hls_kernel/EntropyEncodeCore.hpp
+            src/hls_kernel/EntropyEncodeDriver.cpp
+            src/hls_kernel/EntropyEncodeDriver.hpp)
     target_include_directories(hls_kernel PUBLIC src/hls_kernel src/hls_kernel/vitis src/hls_kernel/vitis_entropy)
     target_link_libraries(hls_kernel PUBLIC patch_diff)
     target_compile_definitions(hls_kernel PRIVATE _GNU_SOURCE)
