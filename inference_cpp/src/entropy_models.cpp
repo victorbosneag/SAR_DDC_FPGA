@@ -90,7 +90,8 @@ namespace ddc
                     // round_half_to_even: portable banker's rounding, FPU-mode independent.
                     // Matches numpy.round() / torch.round() regardless of VART rounding mode.
                     symbols[idx] = round_half_to_even(z[idx] - medians_[c]);
-                    indexes[idx] = c;
+                    if (indexes != nullptr)
+                        indexes[idx] = c;
                 }
             }
         }
