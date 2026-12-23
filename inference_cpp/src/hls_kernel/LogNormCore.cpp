@@ -8,6 +8,10 @@
 #include <stdexcept>
 
 namespace hls_kernel {
+    namespace {
+        constexpr int AXI_BEAT_BYTES = 16;
+    }
+
     LogNormCore::LogNormCore(const std::string &uio_name) : drv(uio_name) {
     }
 
@@ -17,6 +21,9 @@ namespace hls_kernel {
             throw std::invalid_argument(
                 "Invalid patch dims/offsets (H: " + std::to_string(H) + " W: " + std::to_string(W) +
                 " in_off: " + std::to_string(in_off) + " out_off: " + std::to_string(out_off) + ")");
+        }
+        if (in_off % AXI_BEAT_BYTES != 0 || out_off % AXI_BEAT_BYTES != 0) {
+            throw std::invalid_argument("Offsets must be 16-byte aligned (128-bit AXI port)");
         }
         if (in_dma.size() != out_dma.size()) {
             throw std::invalid_argument("Provided DMA buffers are not the same size!");

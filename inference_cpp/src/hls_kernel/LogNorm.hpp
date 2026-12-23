@@ -17,7 +17,7 @@
 
 namespace hls_kernel {
 
-    constexpr const char* UIO_NAME = "lognorm@a0000000";
+    constexpr const char* UIO_NAME = "lognorm";
     constexpr const char* IN_BUF_NAME = "log_norm_in";
     constexpr const char* OUT_BUF_NAME = "log_norm_out";
 
