@@ -60,7 +60,8 @@ def run_board(
     """Board phase: encode, decode, copy the three result files into ``out``. Must stay serial across runs.
 
     ``board_out`` is relative to ``board_dir`` or absolute (e.g. ``/tmp/...``, a tmpfs on the board).
-    ``warm_tile``: read the tile to /dev/null first, so the encode reads it from the page cache, not the SD card."""
+    ``warm_tile``: read the tile to /dev/null first, so the encode reads it from the page cache, not the SD card.
+    This label's previous outputs are deleted first: on a tmpfs they occupy RAM the page cache needs for the tile."""
     m, bo = model, board_out
     ddc, recon, js = f"{bo}/{label}.ddc", f"{bo}/{label}_recon.npy", f"{bo}/{label}_encode.json"
     base = f"build_cpp/stream_pipeline --xmodel {m}/*.xmodel --params {m}/entropy_params"
@@ -68,7 +69,8 @@ def run_board(
                     f"--json {js}", *map(shlex.quote, flags)])
     dec = " ".join([base, f"--decode {ddc}", f"--out {recon}", *decode_flags(flags)])
     warm = f"cat {shlex.quote(board_tile)} > /dev/null; " if warm_tile else ""
-    ssh(host, f"set -e; cd {shlex.quote(board_dir)}; mkdir -p {bo}; {warm}{enc}", ssh_config)
+    clean = f"rm -f {ddc} {recon} {js}; "
+    ssh(host, f"set -e; cd {shlex.quote(board_dir)}; mkdir -p {bo}; {clean}{warm}{enc}", ssh_config)
     ssh(host, f"set -e; cd {shlex.quote(board_dir)}; {dec}", ssh_config)
     for name in (f"{label}.ddc", f"{label}_recon.npy", f"{label}_encode.json"):
         scp_from(host, posixpath.join(board_dir, bo, name), out / name, ssh_config)  # absolute bo overrides board_dir

@@ -8,7 +8,8 @@ Re-aggregate an existing sweep without touching the board: ``--aggregate-only <m
 
 On the board, every run writes its .ddc / recon / encode JSON to BOARD_OUT on /tmp (a RAM tmpfs), so the
 SD card's write speed does not enter t_write / t_total. Each run overwrites the previous one (same
-RUN_LABEL, sized for the 1k tile); the folder is removed when the sweep ends. Before every encode the
+RUN_LABEL); each run first deletes the previous run's files to free that RAM, and the folder is removed
+when the sweep ends. Before every encode the
 input tile is read to /dev/null (warm_tile), so it comes from the page cache and SD read speed is not timed.
 """
 
