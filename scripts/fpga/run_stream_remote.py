@@ -4,6 +4,7 @@ From Python: ``run_stream_remote(label, enc_flags=..., ...)`` returns the scores
 """
 
 import argparse
+import hashlib
 import json
 import posixpath
 import shlex
@@ -59,7 +60,7 @@ def run_board(
     encode_only: bool = False,
 ) -> None:
     """Board phase: encode, decode, copy the three result files into ``out``. Must stay serial across runs.
-    ``encode_only``: no decode, and only the encode JSON is copied back.
+    ``encode_only``: no decode, so only the .ddc and the encode JSON are copied back.
 
     ``board_out`` is relative to ``board_dir`` or absolute (e.g. ``/tmp/...``, a tmpfs on the board).
     ``warm_tile``: read the tile to /dev/null first, so the encode reads it from the page cache, not the SD card.
@@ -73,12 +74,15 @@ def run_board(
     warm = f"cat {shlex.quote(board_tile)} > /dev/null; " if warm_tile else ""
     clean = f"rm -f {ddc} {recon} {js}; "
     ssh(host, f"set -e; cd {shlex.quote(board_dir)}; mkdir -p {bo}; {clean}{warm}{enc}", ssh_config)
-    names = [f"{label}_encode.json"]
+    names = [f"{label}_encode.json", f"{label}.ddc"]
     if not encode_only:
         ssh(host, f"set -e; cd {shlex.quote(board_dir)}; {dec}", ssh_config)
-        names += [f"{label}.ddc", f"{label}_recon.npy"]
+        names.append(f"{label}_recon.npy")
     for name in names:
         scp_from(host, posixpath.join(board_dir, bo, name), out / name, ssh_config)  # absolute bo overrides board_dir
+    # sidecar, so the hash outlives the .ddc (clean_stream_sweep.sh deletes those)
+    digest = hashlib.sha256((out / f"{label}.ddc").read_bytes()).hexdigest()
+    (out / f"{label}.ddc.sha256").write_text(f"{digest}  {label}.ddc\n")
 
 
 def score_run(label: str, enc_flags: str, tile: Union[str, Path], out: Path) -> dict:
@@ -142,8 +146,9 @@ def run_stream_remote(
     warm_tile: read the board tile to /dev/null before the encode (page-cache warm-up), so SD-card read
         speed does not enter the timing. Leave off to measure the cold SD read (e.g. --windowed without --prefetch).
     ssh_config: ssh config file passed to ssh and scp as ``-F``; None (default) uses the user's own ssh config.
-    encode_only: performance run: skip decode, stitching and scoring; the returned dict holds only label,
-        enc_flags and encode_report, and no ``<label>_scores.json`` is written.
+    encode_only: performance run: skip decode, stitching and scoring; the .ddc and encode JSON are still copied
+        back. The returned dict holds only label, enc_flags and encode_report, and no ``<label>_scores.json``
+        is written.
     """
     out = Path(out_dir)
     flags = shlex.split(enc_flags)

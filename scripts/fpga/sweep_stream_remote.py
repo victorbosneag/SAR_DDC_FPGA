@@ -5,7 +5,12 @@ sweep stream_pipeline over model x threads x normalization x entropy coder on th
 Each combination runs ``run_stream_remote`` into its own run folder under one main results folder:
 
 ``--encode-only`` measures encode performance only: no decode, no scoring, so sweep.csv has no quality
-columns (psnr, ssim, ...). Timing, power and bpp come from the encode report either way.
+columns (psnr, ssim, ...). Timing, power and bpp come from the encode report either way. Each run folder still
+gets its .ddc, so it can be decoded and scored later.
+
+Every run's .ddc is hashed (``run.ddc.sha256``, column ``ddc_sha256``). All runs of one model must produce the
+same bitstream whatever the threads, norm and entropy coder; if they do not, the sweep lists the differing runs
+and exits non-zero after writing sweep.csv.
 
 Re-aggregate an existing sweep without touching the board: ``--aggregate-only <main_dir>``.
 
@@ -161,10 +166,33 @@ def collect(main_dir: Path) -> pd.DataFrame:
         pw = rep["power"]
         row.update(avg_power_w=pw["avg_power_w"], energy_j=pw["energy_j"], power_ok=pw["ok"])
         row.update({f"power_{k}_w": v for k, v in pw["groups_w"].items()})
+        sha_f = run_dir / f"{RUN_LABEL}.ddc.sha256"  # absent in sweeps from before hashing
+        row["ddc_sha256"] = sha_f.read_text().split()[0] if sha_f.exists() else None
         rows.append(row)
     if not rows:
         raise FileNotFoundError(f"no run folders under {main_dir}")
     return pd.DataFrame(rows).sort_values(["model", "norm", "entropy", "threads"]).reset_index(drop=True)
+
+
+def check_hashes(df: pd.DataFrame) -> bool:
+    """Compare the .ddc sha256 across all runs of each model; print the result, False on any mismatch.
+    Runs without a hash are reported as not checked."""
+    ok = True
+    for model, runs in df.groupby("model"):
+        unhashed = int(runs["ddc_sha256"].isna().sum())
+        if unhashed:
+            print(f"[sha256] {model}: {unhashed}/{len(runs)} runs have no hash, NOT checked")
+        groups = runs.dropna(subset=["ddc_sha256"]).groupby("ddc_sha256")
+        if groups.ngroups == 1:
+            sha, same = next(iter(groups))
+            print(f"[sha256] {model}: {len(same)} runs identical ({sha})")
+        elif groups.ngroups > 1:
+            ok = False
+            print(f"[sha256] {model}: MISMATCH, {groups.ngroups} different .ddc files")
+            for sha, same in sorted(groups, key=lambda g: -len(g[1])):
+                names = [run_name(model, r.threads, r.norm, r.entropy) for r in same.itertuples()]
+                print(f"  {sha} ({len(same)} runs): {', '.join(names)}")
+    return ok
 
 
 def main() -> None:
@@ -172,7 +200,7 @@ def main() -> None:
     ap.add_argument("--host", default="caps-fpga", help="ssh host alias")
     ap.add_argument("--aggregate-only", type=Path, help="skip the sweep; rebuild sweep.csv for this main dir")
     ap.add_argument("--no-power-profile", action="store_true", help="disable power profiling for more accurate timing results")
-    ap.add_argument("--encode-only", action="store_true", help="performance only: skip decode and quality scoring")
+    ap.add_argument("--encode-only", action="store_true", help="performance only: skip decode and quality scoring (the .ddc is still copied back)")
     ap.add_argument("--ssh-config", default=None, help="ssh config file for this sweep, passed to ssh and scp as -F (default: your own ~/.ssh/config)")
     a = ap.parse_args()
 
@@ -191,6 +219,8 @@ def main() -> None:
     tput_cols = sorted(c for c in df.columns if c.startswith("tput_"))
     quality_cols = [c for c in ("psnr", "ssim") if c in df.columns]  # absent in an encode-only sweep
     print(df[["model", "threads", "norm", "entropy", *quality_cols, "bpp", "t_total_ms", "avg_power_w", "energy_j"] + tput_cols].to_string())
+    if not check_hashes(df):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
