@@ -56,8 +56,10 @@ def run_board(
     out: Path,
     warm_tile: bool = False,
     ssh_config: Optional[Union[str, Path]] = None,
+    encode_only: bool = False,
 ) -> None:
     """Board phase: encode, decode, copy the three result files into ``out``. Must stay serial across runs.
+    ``encode_only``: no decode, and only the encode JSON is copied back.
 
     ``board_out`` is relative to ``board_dir`` or absolute (e.g. ``/tmp/...``, a tmpfs on the board).
     ``warm_tile``: read the tile to /dev/null first, so the encode reads it from the page cache, not the SD card.
@@ -71,8 +73,11 @@ def run_board(
     warm = f"cat {shlex.quote(board_tile)} > /dev/null; " if warm_tile else ""
     clean = f"rm -f {ddc} {recon} {js}; "
     ssh(host, f"set -e; cd {shlex.quote(board_dir)}; mkdir -p {bo}; {clean}{warm}{enc}", ssh_config)
-    ssh(host, f"set -e; cd {shlex.quote(board_dir)}; {dec}", ssh_config)
-    for name in (f"{label}.ddc", f"{label}_recon.npy", f"{label}_encode.json"):
+    names = [f"{label}_encode.json"]
+    if not encode_only:
+        ssh(host, f"set -e; cd {shlex.quote(board_dir)}; {dec}", ssh_config)
+        names += [f"{label}.ddc", f"{label}_recon.npy"]
+    for name in names:
         scp_from(host, posixpath.join(board_dir, bo, name), out / name, ssh_config)  # absolute bo overrides board_dir
 
 
@@ -95,6 +100,14 @@ def score_run(label: str, enc_flags: str, tile: Union[str, Path], out: Path) -> 
     return scores
 
 
+def report_run(label: str, enc_flags: str, out: Path) -> dict:
+    """Host phase of an encode-only run: the encode report, no stitching or scoring."""
+    enc_json = out / f"{label}_encode.json"
+    if not enc_json.exists():
+        raise FileNotFoundError(enc_json)
+    return {"label": label, "enc_flags": enc_flags, "encode_report": json.loads(enc_json.read_text())}
+
+
 def run_stream_remote(
     label: str,
     enc_flags: str = DEFAULT_FLAGS,
@@ -109,6 +122,7 @@ def run_stream_remote(
     executor: Optional[Executor] = None,
     warm_tile: bool = False,
     ssh_config: Optional[Union[str, Path]] = None,
+    encode_only: bool = False,
 ) -> Union[dict, "Future[dict]"]:
     """Encode + decode on the board, copy back, stitch and score.
 
@@ -128,6 +142,8 @@ def run_stream_remote(
     warm_tile: read the board tile to /dev/null before the encode (page-cache warm-up), so SD-card read
         speed does not enter the timing. Leave off to measure the cold SD read (e.g. --windowed without --prefetch).
     ssh_config: ssh config file passed to ssh and scp as ``-F``; None (default) uses the user's own ssh config.
+    encode_only: performance run: skip decode, stitching and scoring; the returned dict holds only label,
+        enc_flags and encode_report, and no ``<label>_scores.json`` is written.
     """
     out = Path(out_dir)
     flags = shlex.split(enc_flags)
@@ -136,11 +152,12 @@ def run_stream_remote(
 
     if not skip_board:
         run_board(label, flags, host, board_dir, model, board_tile, board_out, out,
-                  warm_tile=warm_tile, ssh_config=ssh_config)
+                  warm_tile=warm_tile, ssh_config=ssh_config, encode_only=encode_only)
 
+    host_fn, args = (report_run, (label, enc_flags, out)) if encode_only else (score_run, (label, enc_flags, tile, out))
     if executor is not None:
-        return executor.submit(score_run, label, enc_flags, tile, out)
-    return score_run(label, enc_flags, tile, out)
+        return executor.submit(host_fn, *args)
+    return host_fn(*args)
 
 
 def main() -> None:
@@ -156,13 +173,14 @@ def main() -> None:
     ap.add_argument("--tile", default=str(root / "data/stream_tile_1k_i16.npy"), help="host copy of the tile (reference)")
     ap.add_argument("--out-dir", default=str(root / "results/stream_remote"), help="host output dir")
     ap.add_argument("--skip-board", action="store_true", help="reuse files already in --out-dir (score only)")
+    ap.add_argument("--encode-only", action="store_true", help="performance only: no decode, no scoring")
     ap.add_argument("--warm-tile", action="store_true", help="read the board tile to /dev/null before the encode (warm page cache)")
     a = ap.parse_args()
     try:
         run_stream_remote(
             a.label, enc_flags=a.enc_flags, host=a.host, board_dir=a.board_dir, model=a.model,
             board_tile=a.board_tile, board_out=a.board_out, tile=a.tile, out_dir=a.out_dir,
-            skip_board=a.skip_board, warm_tile=a.warm_tile, ssh_config=a.ssh_config,
+            skip_board=a.skip_board, warm_tile=a.warm_tile, ssh_config=a.ssh_config, encode_only=a.encode_only,
         )
     except (ValueError, FileNotFoundError) as e:
         sys.exit(str(e))

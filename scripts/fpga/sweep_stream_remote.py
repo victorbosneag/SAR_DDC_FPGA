@@ -4,6 +4,9 @@ sweep stream_pipeline over model x threads x normalization x entropy coder on th
 
 Each combination runs ``run_stream_remote`` into its own run folder under one main results folder:
 
+``--encode-only`` measures encode performance only: no decode, no scoring, so sweep.csv has no quality
+columns (psnr, ssim, ...). Timing, power and bpp come from the encode report either way.
+
 Re-aggregate an existing sweep without touching the board: ``--aggregate-only <main_dir>``.
 
 On the board, every run writes its .ddc / recon / encode JSON to BOARD_OUT on /tmp (a RAM tmpfs), so the
@@ -56,20 +59,20 @@ def model_path(model_name: str) -> str:
     return f"models/{model_name}"
 
 
-def run_sweep(main_dir: Path, host: str, power: bool, ssh_config: Optional[str]) -> None:
+def run_sweep(main_dir: Path, host: str, power: bool, ssh_config: Optional[str], encode_only: bool) -> None:
     """Run every (model, threads, norm, entropy) combination; one run folder each under ``main_dir``."""
     combos = list(product(models, thread_count, norm_method, entropy_method))
 
     pending: List[Future] = []
     try:
-        _run_combos(combos, main_dir, host, power, pending, ssh_config)
+        _run_combos(combos, main_dir, host, power, pending, ssh_config, encode_only)
     finally:
         # Free the board RAM held by the last run's files (the tmpfs is not cleared until reboot)
         ssh(host, f"rm -rf {BOARD_OUT}", ssh_config)
 
 
 def _run_combos(combos, main_dir: Path, host: str, power: bool, pending: List[Future],
-                ssh_config: Optional[str]) -> None:
+                ssh_config: Optional[str], encode_only: bool) -> None:
     with ThreadPoolExecutor(max_workers=1) as pool:
         for i, (model, threads, norm, entropy) in enumerate(combos, 1):
             name = run_name(model, threads, norm, entropy)
@@ -78,11 +81,13 @@ def _run_combos(combos, main_dir: Path, host: str, power: bool, pending: List[Fu
             print(f"\n===== [{i}/{len(combos)}] {name} =====", flush=True)
             (run_dir / "run_meta.json").write_text(
                 json.dumps({"model": model, "threads": threads, "norm": norm, "entropy": entropy,
-                            "power_profile": power}, indent=2)
+                            "power_profile": power, "encode_only": encode_only,
+                            "enc_flags": build_flags(threads, norm, entropy, power)}, indent=2)
             )
             fut = run_stream_remote(
                 RUN_LABEL, enc_flags=build_flags(threads, norm, entropy, power), host=host, model=model_path(model),
                 board_out=BOARD_OUT, board_tile=BOARD_TILE, warm_tile=True, out_dir=run_dir, executor=pool, ssh_config=ssh_config,
+                encode_only=encode_only,
             )
             # run_stream_remote returns Union[dict, Future[dict]]; with an executor it is always a Future.
             if not isinstance(fut, Future):
@@ -129,15 +134,22 @@ def _stage_throughput(lanes: List[dict]) -> dict:
 
 
 def collect(main_dir: Path) -> pd.DataFrame:
-    """Build one row per saved run folder from ``run_meta.json`` + ``run_scores.json`` (everything in them)."""
+    """Build one row per saved run folder from ``run_meta.json`` + ``run_scores.json`` (everything in them),
+    or ``run_encode.json`` for an encode-only run."""
     rows = []
     for run_dir in sorted(p for p in main_dir.iterdir() if p.is_dir()):
-        meta_f, scores_f = run_dir / "run_meta.json", run_dir / f"{RUN_LABEL}_scores.json"
-        for f in (meta_f, scores_f):
-            if not f.exists():
-                raise FileNotFoundError(f"{f} missing: run folder {run_dir.name} is incomplete")
-        meta, sc = json.loads(meta_f.read_text()), json.loads(scores_f.read_text())
-        rep = sc["encode_report"]
+        meta_f = run_dir / "run_meta.json"
+        if not meta_f.exists():
+            raise FileNotFoundError(f"{meta_f} missing: run folder {run_dir.name} is incomplete")
+        meta = json.loads(meta_f.read_text())
+        # sweeps from before --encode-only have no such key: they were all scored
+        encode_only = meta.get("encode_only", False)
+        result_f = run_dir / f"{RUN_LABEL}_{'encode' if encode_only else 'scores'}.json"
+        if not result_f.exists():
+            raise FileNotFoundError(f"{result_f} missing: run folder {run_dir.name} is incomplete")
+        result = json.loads(result_f.read_text())
+        sc = {} if encode_only else result
+        rep = result if encode_only else result["encode_report"]
         row = dict(meta)
         # scores + run info (psnr, ssim, ..., seam/interior, label, enc_flags)
         row.update({k: v for k, v in sc.items() if k != "encode_report"})
@@ -160,6 +172,7 @@ def main() -> None:
     ap.add_argument("--host", default="caps-fpga", help="ssh host alias")
     ap.add_argument("--aggregate-only", type=Path, help="skip the sweep; rebuild sweep.csv for this main dir")
     ap.add_argument("--no-power-profile", action="store_true", help="disable power profiling for more accurate timing results")
+    ap.add_argument("--encode-only", action="store_true", help="performance only: skip decode and quality scoring")
     ap.add_argument("--ssh-config", default=None, help="ssh config file for this sweep, passed to ssh and scp as -F (default: your own ~/.ssh/config)")
     a = ap.parse_args()
 
@@ -170,13 +183,14 @@ def main() -> None:
     else:
         main_dir = RESULTS_ROOT / datetime.now().strftime("%Y%m%d_%H%M%S")
         main_dir.mkdir(parents=True)
-        run_sweep(main_dir, a.host, power=not a.no_power_profile, ssh_config=a.ssh_config)
+        run_sweep(main_dir, a.host, power=not a.no_power_profile, ssh_config=a.ssh_config, encode_only=a.encode_only)
 
     df = collect(main_dir)
     df.to_csv(main_dir / "sweep.csv", index=False)
     print(f"\n[sweep] {len(df)} runs -> {main_dir / 'sweep.csv'}")
     tput_cols = sorted(c for c in df.columns if c.startswith("tput_"))
-    print(df[["model", "threads", "norm", "entropy", "psnr", "ssim", "bpp", "t_total_ms", "avg_power_w", "energy_j"] + tput_cols].to_string())
+    quality_cols = [c for c in ("psnr", "ssim") if c in df.columns]  # absent in an encode-only sweep
+    print(df[["model", "threads", "norm", "entropy", *quality_cols, "bpp", "t_total_ms", "avg_power_w", "energy_j"] + tput_cols].to_string())
 
 
 if __name__ == "__main__":
